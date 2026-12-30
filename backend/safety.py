@@ -166,9 +166,10 @@ REFERRAL = {
         "आज ही",
     ),
 }
-# Gemini's small Lite models called a late blight photo "early blight, 75%".
-# Hold them under 0.6, so the farmer is always sent to an officer first.
-LITE_CONFIDENCE = 0.5
+# In a live test only the main model suspected late blight on a late blight
+# photo. The backups said early blight, at up to 75%. Hold them under 0.6, so
+# the farmer is always sent to an officer first.
+BACKUP_CONFIDENCE = 0.5
 OFFICER = ("officer", "అధికారి", "अधिकारी")
 
 

@@ -317,13 +317,12 @@ def test_both_prompts_say_the_same():
     assert rules in page
 
 
-@pytest.mark.parametrize("model,confidence,officer_first", [
-    ("gemini-helium", 0.9, False),
-    ("gemini-3.5-flash-lite", 0.5, True),
+@pytest.mark.parametrize("busy_first,confidence,officer_first", [
+    ([], 0.9, False),
+    ([OVERLOADED], 0.5, True),
 ])
-def test_lite_models_are_never_trusted_on_their_own(client, monkeypatch, model, confidence, officer_first):
-    monkeypatch.setattr(readers, "GEMINI_MODELS", [model])
-    gemini(monkeypatch, said('{"problem": "Early blight", "confidence": 0.9, '
+def test_backup_models_are_never_trusted_on_their_own(client, monkeypatch, busy_first, confidence, officer_first):
+    gemini(monkeypatch, *busy_first, said('{"problem": "Early blight", "confidence": 0.9, '
                              '"steps": [{"kind": "field", "title": "Remove leaves", "detail": "d", "when": "today"}]}'))
     body = client.post("/api/diagnose", files=leaf()).json()
     assert body["confidence"] == confidence

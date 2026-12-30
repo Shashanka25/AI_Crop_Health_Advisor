@@ -30,13 +30,13 @@ from PIL import Image
 
 try:
     from .readers import ReaderError, model_name, provider, read_leaf
-    from .safety import LITE_CONFIDENCE, sanitise
+    from .safety import BACKUP_CONFIDENCE, sanitise
 except ImportError:
     # Vercel loads this file on its own, not as part of the `backend`
     # package, so the relative import has no parent to resolve against.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from readers import ReaderError, model_name, provider, read_leaf
-    from safety import LITE_CONFIDENCE, sanitise
+    from safety import BACKUP_CONFIDENCE, sanitise
 
 log = logging.getLogger("patta")
 
@@ -178,7 +178,7 @@ def api_diagnose(
         parsed,
         fallback_crop=crop if crop != "not stated" else "",
         language=language,
-        max_confidence=LITE_CONFIDENCE if "lite" in model else 1.0,
+        max_confidence=1.0 if model == model_name() else BACKUP_CONFIDENCE,
     )
 
     # Opt-in, anonymous, and no photo: the seed of the outbreak map on
