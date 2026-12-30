@@ -154,10 +154,35 @@ def test_gemini_problems_are_errors(client, monkeypatch, answer, status, detail)
     assert (res.status_code, res.json()["detail"]) == (status, detail)
 
 
-def test_gemini_is_tried_again_when_overloaded(client, monkeypatch):
-    calls = gemini(monkeypatch, (503, {}), said('{"problem": "Leaf spot"}'))
+DAY_USED_UP = (429, {"error": {"code": "quota_exceeded", "message": "m"}})
+
+
+@pytest.mark.parametrize("first", [(503, {}), DAY_USED_UP, said("", "incomplete")])
+def test_backup_model_steps_in(client, monkeypatch, first):
+    calls = gemini(monkeypatch, first, said('{"problem": "Leaf spot"}'))
     assert client.post("/api/diagnose", files=leaf()).status_code == 200
-    assert len(calls) == 2
+    assert [c["json"]["model"] for c in calls] == [readers.GEMINI_MODEL, readers.GEMINI_BACKUP]
+    assert sum(c["timeout"] for c in calls) <= readers.FIRST_TRY + readers.TIMEOUT
+
+
+def test_backup_model_steps_in_after_a_timeout(client, monkeypatch):
+    calls = gemini(monkeypatch, said('{"problem": "Leaf spot"}'))
+    answer = httpx.post
+
+    def slow_once(url, **kwargs):
+        if kwargs["json"]["model"] == readers.GEMINI_MODEL:
+            raise httpx.ReadTimeout("slow")
+        return answer(url, **kwargs)
+
+    monkeypatch.setattr("httpx.post", slow_once)
+    assert client.post("/api/diagnose", files=leaf()).status_code == 200
+    assert len(calls) == 1
+
+
+def test_daily_limit_is_only_claimed_when_both_models_hit_it(client, monkeypatch):
+    gemini(monkeypatch, DAY_USED_UP, (503, {}))
+    res = client.post("/api/diagnose", files=leaf())
+    assert (res.status_code, res.json()["detail"]) == (429, "Too many requests. Wait a minute.")
 
 
 @pytest.mark.parametrize("country,status", [("DE", 451), ("GB", 451), ("IN", 200)])

@@ -18,13 +18,17 @@ log = logging.getLogger("patta")
 
 CLAUDE_MODEL = os.getenv("PATTA_MODEL") or "claude-sonnet-5-6"
 GEMINI_MODEL = os.getenv("PATTA_GEMINI_MODEL") or "gemini-helium"
+# Answers when the main one is overloaded, slow or out of free scans for the
+# day. Google counts the free limit separately for each model.
+GEMINI_BACKUP = os.getenv("PATTA_GEMINI_BACKUP", "gemini-3.8-flash")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 # How hard the model thinks before it answers. Set it to an empty string
 # for a model that does not accept the setting.
 EFFORT = os.getenv("PATTA_EFFORT", "low")
 # Thinking counts towards this, so it is far more than the reply needs.
 MAX_TOKENS = 8000
-TIMEOUT = 50  # seconds
+TIMEOUT = 55  # seconds, for both tries together
+FIRST_TRY = 30  # seconds before moving on to the backup
 
 # Google reports errors in two formats. One has the code "quota_exceeded",
 # the other names the limit, as in "GenerateRequestsPerDayPerProject".
@@ -96,13 +100,29 @@ def read_leaf(jpeg: bytes, prompt: str) -> str:
 
 
 def _ask_gemini(photo: str, prompt: str) -> str:
+    """Ask the main model, then the backup if that fails for any reason."""
+    give_up_at = time.monotonic() + TIMEOUT
+    reasons = []
+    for model, longest in ((GEMINI_MODEL, FIRST_TRY), (GEMINI_BACKUP or GEMINI_MODEL, TIMEOUT)):
+        try:
+            text = _ask_gemini_once(model, photo, prompt, min(longest, give_up_at - time.monotonic()))
+        except ReaderError as err:
+            reasons.append(err.reason)
+        else:
+            log.info("read by %s", model)
+            return text
+    # Only say "today's scans are used up" when that is true of both models.
+    raise ReaderError(reasons[0] if len(set(reasons)) == 1 else "busy")
+
+
+def _ask_gemini_once(model: str, photo: str, prompt: str, timeout: float) -> str:
     import httpx
 
     config = {"max_output_tokens": MAX_TOKENS}
     if EFFORT:
         config["thinking_level"] = EFFORT
     body = {
-        "model": GEMINI_MODEL,
+        "model": model,
         "store": False,  # otherwise Google keeps every request for a day or more
         "input": [
             {"type": "image", "data": photo, "mime_type": "image/jpeg"},
@@ -113,20 +133,14 @@ def _ask_gemini(photo: str, prompt: str) -> str:
     }
     headers = {"x-goog-api-key": _key("GEMINI_API_KEY"), "Api-Revision": "2026-05-20"}
 
-    for attempt in (1, 2):
-        try:
-            res = httpx.post(GEMINI_URL, json=body, headers=headers, timeout=TIMEOUT)
-        except httpx.HTTPError as exc:
-            log.warning("gemini could not be reached: %s", type(exc).__name__)
-            raise ReaderError("unavailable") from None
-        # The free tier is sometimes overloaded for a moment. Try once more.
-        if res.status_code in (500, 503) and attempt == 1:
-            time.sleep(1.5)
-            continue
-        break
+    try:
+        res = httpx.post(GEMINI_URL, json=body, headers=headers, timeout=timeout)
+    except httpx.HTTPError as exc:
+        log.warning("%s could not be reached: %s", model, type(exc).__name__)
+        raise ReaderError("unavailable") from None
 
     if res.status_code != 200:
-        log.warning("gemini said %s: %s", res.status_code, " ".join(res.text.split())[:400])
+        log.warning("%s said %s: %s", model, res.status_code, " ".join(res.text.split())[:400])
         if res.status_code == 429:
             raise ReaderError("daily_limit" if DAILY_LIMIT.search(res.text) else "busy")
         raise ReaderError("unavailable")
@@ -136,11 +150,11 @@ def _ask_gemini(photo: str, prompt: str) -> str:
     except ValueError:
         reply = None
     if not isinstance(reply, dict):
-        log.warning("gemini sent something that is not JSON")
+        log.warning("%s sent something that is not JSON", model)
         raise ReaderError("unfinished")
 
     if reply.get("status") != "completed":
-        log.warning("gemini stopped early: %s", reply.get("status"))
+        log.warning("%s stopped early: %s", model, reply.get("status"))
         raise ReaderError("unfinished")
 
     return "".join(
