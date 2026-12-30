@@ -30,13 +30,13 @@ from PIL import Image
 
 try:
     from .readers import ReaderError, model_name, provider, read_leaf
-    from .safety import sanitise
+    from .safety import LITE_CONFIDENCE, sanitise
 except ImportError:
     # Vercel loads this file on its own, not as part of the `backend`
     # package, so the relative import has no parent to resolve against.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from readers import ReaderError, model_name, provider, read_leaf
-    from safety import sanitise
+    from safety import LITE_CONFIDENCE, sanitise
 
 log = logging.getLogger("patta")
 
@@ -164,7 +164,7 @@ def api_diagnose(
         raise HTTPException(status_code=451, detail="Diagnosis is not offered in this country.")
 
     try:
-        text = read_leaf(jpeg, prompt)
+        text, model = read_leaf(jpeg, prompt)
     except ReaderError as err:
         status, detail = READER_ERRORS[err.reason]
         raise HTTPException(status_code=status, detail=detail)
@@ -174,7 +174,12 @@ def api_diagnose(
     except Exception:
         raise HTTPException(status_code=502, detail="Model did not return usable JSON.")
 
-    result = sanitise(parsed, fallback_crop=crop if crop != "not stated" else "", language=language)
+    result = sanitise(
+        parsed,
+        fallback_crop=crop if crop != "not stated" else "",
+        language=language,
+        max_confidence=LITE_CONFIDENCE if "lite" in model else 1.0,
+    )
 
     # Opt-in, anonymous, and no photo: the seed of the outbreak map on
     # the roadmap. Off unless PATTA_LOG_SCANS=1.

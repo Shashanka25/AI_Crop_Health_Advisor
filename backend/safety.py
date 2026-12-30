@@ -166,10 +166,14 @@ REFERRAL = {
         "आज ही",
     ),
 }
+# Gemini's small Lite models called a late blight photo "early blight, 75%".
+# Hold them under 0.6, so the farmer is always sent to an officer first.
+LITE_CONFIDENCE = 0.5
 OFFICER = ("officer", "అధికారి", "अधिकारी")
 
 
-def sanitise(raw: dict, fallback_crop: str = "", language: str = "English") -> dict:
+def sanitise(raw: dict, fallback_crop: str = "", language: str = "English",
+             max_confidence: float = 1.0) -> dict:
     """Shape-check and safety-check one model reply. Never raises."""
     data = raw if isinstance(raw, dict) else {}
     removed: list[str] = []
@@ -211,7 +215,7 @@ def sanitise(raw: dict, fallback_crop: str = "", language: str = "English") -> d
 
     steps.sort(key=lambda s: KIND_ORDER[s["kind"]])
 
-    confidence = _clamp(data.get("confidence"), 0.0, 1.0, 0.5)
+    confidence = min(_clamp(data.get("confidence"), 0.0, 1.0, 0.5), max_confidence)
 
     result = {
         "ok": data.get("ok") is not False,

@@ -18,6 +18,7 @@ The worst thing this project can do is make a farmer spend money on the wrong ch
 - The dose filter reads English, Hindi and Telugu units, digits and number words.
 - A step naming a banned active is dropped, and the response records which one in `filtered`.
 - Below 60% confidence, an agriculture-officer referral is inserted as step one, even if the model did not offer it.
+- Gemini's small Lite models are held to 50% confidence whatever they claim, so the referral always shows. In a test one called a late blight photo "early blight, 75%".
 - Every field is type-checked and clamped; steps are re-sorted so chemicals are always last.
 
 **3. The interface**

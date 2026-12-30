@@ -315,3 +315,16 @@ def test_both_prompts_say_the_same():
     page = (root / "frontend/js/prompt.js").read_text(encoding="utf-8")
     rules = server[server.index("HOW TO JUDGE"):].replace("{{LANGUAGE}}", "${language}")
     assert rules in page
+
+
+@pytest.mark.parametrize("model,confidence,officer_first", [
+    ("gemini-helium", 0.9, False),
+    ("gemini-3.5-flash-lite", 0.5, True),
+])
+def test_lite_models_are_never_trusted_on_their_own(client, monkeypatch, model, confidence, officer_first):
+    monkeypatch.setattr(readers, "GEMINI_MODELS", [model])
+    gemini(monkeypatch, said('{"problem": "Early blight", "confidence": 0.9, '
+                             '"steps": [{"kind": "field", "title": "Remove leaves", "detail": "d", "when": "today"}]}'))
+    body = client.post("/api/diagnose", files=leaf()).json()
+    assert body["confidence"] == confidence
+    assert ("officer" in body["steps"][0]["title"]) is officer_first

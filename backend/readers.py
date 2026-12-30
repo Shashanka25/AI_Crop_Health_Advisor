@@ -17,11 +17,11 @@ import time
 log = logging.getLogger("patta")
 
 CLAUDE_MODEL = os.getenv("PATTA_MODEL") or "claude-sonnet-5-6"
-# Tried in this order, strongest first. Google counts the free limit for each
-# model separately: in December 2026 that was 20 readings a day for each of the
-# first four and 500 a day for each Lite model.
+# Tried in this order. Google counts the free limit for each model separately:
+# in December 2026 that was 20 readings a day for each of the first four and
+# 500 a day for each Lite model. Hydrogen comes fourth because it often hung.
 GEMINI_MODELS = [name.strip() for name in (os.getenv("PATTA_GEMINI_MODELS") or (
-    "gemini-helium, gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash, "
+    "gemini-helium, gemini-3.8-flash, gemini-3.6-flash, gemini-4-hydrogen, "
     "gemini-3.5-flash-lite, gemini-3.1-flash-lite"
 )).split(",") if name.strip()]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -32,7 +32,7 @@ EFFORT = os.getenv("PATTA_EFFORT", "low")
 MAX_TOKENS = 8000
 # All in seconds.
 TIMEOUT = 55  # for every try together
-LONGEST_TRY = 20  # a normal answer takes about 10, so one this late is stuck
+LONGEST_TRY = 15  # a normal answer takes about 10, so one this late is stuck
 SHORTEST_TRY = 8  # a reading takes about this long, so do not start one with less
 WAITS = (0, 4)  # before each round of tries
 
@@ -103,13 +103,13 @@ def model_name() -> str:
     return CLAUDE_MODEL if provider() == "claude" else GEMINI_MODELS[0]
 
 
-def read_leaf(jpeg: bytes, prompt: str) -> str:
-    """Send the photo to whichever service is set up. Returns its raw reply."""
+def read_leaf(jpeg: bytes, prompt: str) -> tuple[str, str]:
+    """Send the photo to whichever service is set up. Returns its raw reply and the model."""
     photo = base64.standard_b64encode(jpeg).decode()
     return (_ask_claude if provider() == "claude" else _ask_gemini)(photo, prompt)
 
 
-def _ask_gemini(photo: str, prompt: str) -> str:
+def _ask_gemini(photo: str, prompt: str) -> tuple[str, str]:
     """
     Ask each model in turn until one answers. If all of them are busy, wait a
     little and go round once more. Only once, because Google counts a busy
@@ -134,7 +134,7 @@ def _ask_gemini(photo: str, prompt: str) -> str:
                     models.remove(model)
             else:
                 log.info("read by %s", model)
-                return text
+                return text, model
     # Only say "today's scans are used up" when that is true of every model.
     raise ReaderError(next(iter(reasons.values())) if len(set(reasons.values())) == 1 else "busy")
 
@@ -188,7 +188,7 @@ def _ask_gemini_once(model: str, photo: str, prompt: str, timeout: float) -> str
     )
 
 
-def _ask_claude(photo: str, prompt: str) -> str:
+def _ask_claude(photo: str, prompt: str) -> tuple[str, str]:
     try:
         from anthropic import Anthropic, RateLimitError
     except ImportError:
@@ -221,4 +221,4 @@ def _ask_claude(photo: str, prompt: str) -> str:
     if message.stop_reason in ("refusal", "max_tokens"):
         log.warning("claude stopped early: %s", message.stop_reason)
         raise ReaderError("unfinished")
-    return "".join(block.text for block in message.content if block.type == "text")
+    return "".join(block.text for block in message.content if block.type == "text"), CLAUDE_MODEL
