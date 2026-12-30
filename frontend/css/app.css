@@ -218,7 +218,8 @@ textarea, input[type=text]{ flex:1; min-width:0; font:inherit; font-size:16.5px;
 .caution{ display:flex; gap:10px; padding:12px; border-radius:var(--r-m); font-size:15px;
   background:color-mix(in srgb, var(--chilli) 12%, var(--surface));
   border:1px solid color-mix(in srgb, var(--chilli) 38%, transparent); }
-.caution .ic{ color:var(--chilli); }
+.caution .ic{ color:var(--chilli); flex:none; }
+.caution--top{ margin:0 0 14px; font-weight:600; }
 
 .actions{ display:flex; flex-wrap:wrap; gap:8px; padding:0 16px 16px; }
 .actions .btn{ flex:1 1 138px; }

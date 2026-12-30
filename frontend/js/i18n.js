@@ -62,7 +62,8 @@ export const T = {
     errNet: 'Could not reach the AI. Check your connection, or try a sample case.',
     errBusy: 'Too many requests right now. Wait a minute and try again.',
     errGeneric: 'Something went wrong. Try again, or try a sample case.',
-    offlineSample: 'Offline — showing a saved sample case.',
+    offlineSample: 'The AI is not available — showing a sample case.',
+    sampleNotice: 'This is a sample case, not a reading of your photo. Do not treat your crop from it.', sampleTag: 'Sample',
     copied: 'Copied. Paste it into WhatsApp.',
     noVoice: 'This phone has no voice for this language. Install it in Settings, or read the text.'
   },
@@ -107,7 +108,8 @@ export const T = {
     errNet: 'AI అందుబాటులో లేదు. కనెక్షన్ చూసుకోండి, లేదా నమూనా కేసు చూడండి.',
     errBusy: 'ఇప్పుడు చాలా అభ్యర్థనలు ఉన్నాయి. ఒక నిమిషం ఆగి ప్రయత్నించండి.',
     errGeneric: 'ఏదో తప్పు జరిగింది. మళ్ళీ ప్రయత్నించండి, లేదా నమూనా కేసు చూడండి.',
-    offlineSample: 'ఆఫ్‌లైన్ — సేవ్ చేసిన నమూనా కేసు చూపుతున్నాను.',
+    offlineSample: 'AI అందుబాటులో లేదు — నమూనా కేసు చూపుతున్నాను.',
+    sampleNotice: 'ఇది నమూనా కేసు మాత్రమే, మీ ఫోటో ఫలితం కాదు. దీన్ని చూసి మీ పంటకు మందు వేయకండి.', sampleTag: 'నమూనా',
     copied: 'కాపీ అయ్యింది. వాట్సాప్‌లో పేస్ట్ చేయండి.',
     noVoice: 'ఈ భాషకు ఫోన్‌లో వాయిస్ లేదు. సెట్టింగ్స్‌లో ఇన్‌స్టాల్ చేయండి, లేదా చదువుకోండి.'
   },
@@ -152,7 +154,8 @@ export const T = {
     errNet: 'AI तक नहीं पहुँच पाए। कनेक्शन देखें, या नमूना केस देखें।',
     errBusy: 'अभी बहुत अनुरोध हैं। एक मिनट रुककर फिर कोशिश करें।',
     errGeneric: 'कुछ गड़बड़ हुई। फिर कोशिश करें, या नमूना केस देखें।',
-    offlineSample: 'ऑफलाइन — सेव किया हुआ नमूना केस दिखा रहे हैं।',
+    offlineSample: 'AI उपलब्ध नहीं है — नमूना केस दिखा रहे हैं।',
+    sampleNotice: 'यह सिर्फ नमूना केस है, आपकी फोटो का नतीजा नहीं। इसे देखकर अपनी फसल का इलाज न करें।', sampleTag: 'नमूना',
     copied: 'कॉपी हो गया। व्हाट्सएप में पेस्ट करें।',
     noVoice: 'इस भाषा के लिए फोन में आवाज़ नहीं है। सेटिंग्स में इंस्टॉल करें, या पढ़ लें।'
   }

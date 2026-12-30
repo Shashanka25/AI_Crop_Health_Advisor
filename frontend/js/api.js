@@ -130,6 +130,7 @@ export async function diagnose({ blob, language, crop, note, signal }) {
       method: 'POST', body: fd, signal
     });
     if (res.status === 429) throw tagged('busy');
+    if (res.status === 503) throw tagged('nobackend');   // no key on the server
     if (!res.ok) throw tagged('net');
     return { data: await res.json(), via: 'backend' };
   }
@@ -145,7 +146,8 @@ export async function diagnose({ blob, language, crop, note, signal }) {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model: CONFIG.model, max_tokens: 2000,
+        model: CONFIG.model, max_tokens: 8000,
+        ...(CONFIG.effort ? { output_config: { effort: CONFIG.effort } } : {}),
         messages: [{ role: 'user', content: [
           { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } },
           { type: 'text', text: prompt }
@@ -155,6 +157,7 @@ export async function diagnose({ blob, language, crop, note, signal }) {
     if (res.status === 429) throw tagged('busy');
     if (!res.ok) throw tagged('net');
     const body = await res.json();
+    if (body.stop_reason === 'refusal' || body.stop_reason === 'max_tokens') throw tagged('parse');
     const text = body.content.filter(b => b.type === 'text').map(b => b.text).join('');
     return { data: parseLoose(text), via: 'direct' };
   }
@@ -188,7 +191,23 @@ export function parseLoose(text) {
    second dose-stripping pass runs here too: the backend does it
    properly, but the direct route has no backend to do it. */
 
-const DOSE = /\b\d+(?:[.,]\d+)?\s*(?:ml|l|litres?|liters?|g|gm|grams?|kg|tsp|tbsp|teaspoons?|tablespoons?)\b/i;
+// Keep these in step with backend/safety.py. No word boundary after the
+// Hindi and Telugu units: \b only understands Latin letters.
+const DIGIT = '[0-9०-९౦-౯]';
+const LATIN_UNITS = '(?:ml|cc|l|litres?|liters?|mg|g|gm|gms|grams?|kg|kgs|kilos?|' +
+  'tsp|tbsp|teaspoons?|tablespoons?|spoons?|spoonfuls?|capfuls?)\\b';
+const LOCAL_UNITS = '(?:मि\\.?\\s?ली|मिली|एम\\.?\\s?एल|ली\\.|लीटर|लिटर|ग्राम|ग्रा\\.|कि\\.?\\s?ग्रा|किलो|' +
+  'मिलीग्राम|सीसी|चम्मच|ढक्कन|' +
+  'మి\\.?\\s?లీ|మిల్లీ|మిలీ|ఎం\\.?\\s?ఎల్|లీ\\.|లీటర|గ్రాము|గ్రా\\.|గ్రా(?![\\u0C00-\\u0C7F])|' +
+  'కి\\.?\\s?గ్రా|కిలో|కేజీ|సీసీ|చెంచా|స్పూన్|మూత)';
+const LATIN_NUMBERS = '\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half)\\s+(?:an?\\s+)?';
+const LOCAL_NUMBERS = '(?:आधा|आधी|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|' +
+  'అర|ఒక|రెండు|మూడు|నాలుగు|ఐదు|ఆరు|ఏడు|ఎనిమిది|తొమ్మిది|పది)\\s+';
+const DOSE = new RegExp(
+  `(?:${DIGIT}\\s*(?:${LATIN_UNITS}|${LOCAL_UNITS})` +
+  `|${LATIN_NUMBERS}${LATIN_UNITS}` +
+  `|${LOCAL_NUMBERS}(?:${LATIN_UNITS}|${LOCAL_UNITS}))`, 'i');
+const JOINERS = /[\u200b\u200c\u200d]/g;   // invisible marks some keyboards add
 
 export function normalise(raw, fallbackCrop) {
   const d = raw && typeof raw === 'object' ? raw : {};
@@ -199,9 +218,9 @@ export function normalise(raw, fallbackCrop) {
 
   const steps = (Array.isArray(d.steps) ? d.steps : []).slice(0, 6).map(s => ({
     kind: oneOf(s?.kind, ['field', 'organic', 'chemical'], 'field'),
-    title: str(s?.title),
+    title: stripDose(str(s?.title)),
     detail: stripDose(str(s?.detail)),
-    when: str(s?.when)
+    when: stripDose(str(s?.when))
   })).filter(s => s.title);
 
   // Chemicals last, whatever order the model used.
@@ -219,12 +238,12 @@ export function normalise(raw, fallbackCrop) {
     confidence: Math.max(0, Math.min(1, num(d.confidence, 0.5))),
     severity: oneOf(d.severity, ['low', 'moderate', 'high'], 'moderate'),
     spread_risk: oneOf(d.spread_risk, ['low', 'medium', 'high'], 'low'),
-    what_i_see: str(d.what_i_see),
-    why_it_happens: str(d.why_it_happens),
+    what_i_see: stripDose(str(d.what_i_see)),
+    why_it_happens: stripDose(str(d.why_it_happens)),
     steps,
-    prevention: list(d.prevention),
-    see_expert_if: list(d.see_expert_if),
-    neighbour_alert: str(d.neighbour_alert)
+    prevention: list(d.prevention).map(stripDose).filter(Boolean),
+    see_expert_if: list(d.see_expert_if).map(stripDose).filter(Boolean),
+    neighbour_alert: stripDose(str(d.neighbour_alert))
   };
 }
 
@@ -234,8 +253,8 @@ export function normalise(raw, fallbackCrop) {
 function stripDose(s) {
   return s
     .replace(/[®™]/g, '')
-    .split(/(?<=[.!?।])\s+/)
-    .filter(part => part.trim() && !DOSE.test(part))
+    .split(/(?<=[.!?।])(?<!(?:ली|లీ|ग्रा|గ్రా)\.)\s+/)   // not the stop in "मि.ली."
+    .filter(part => part.trim() && !DOSE.test(part.replace(JOINERS, '')))
     .join(' ')
     .replace(/\s{2,}/g, ' ')
     .trim();

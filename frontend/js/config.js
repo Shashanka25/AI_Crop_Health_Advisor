@@ -10,9 +10,9 @@
      3. direct    — anthropicKey is set. Convenient for a classroom
                     demo, unsafe anywhere else: the key is visible to
                     anyone who opens DevTools. Never deploy this.
-     4. samples   — nothing configured, or the network failed. The two
-                    built-in cases answer instead, so the demo never
-                    dies on stage.
+     4. samples   — nothing configured, or the network failed. A
+                    built-in case is shown instead, clearly marked as a
+                    sample and never as a reading of the user's photo.
    ───────────────────────────────────────────────────────────── */
 
 export const CONFIG = {
@@ -23,7 +23,8 @@ export const CONFIG = {
   // Leave empty. Only fill this for a local demo you will not publish.
   anthropicKey: '',
 
-  model: 'claude-sonnet-4-6',
+  model: 'claude-sonnet-5-6',
+  effort: 'low',   // how hard the model thinks; '' for a model without the setting
 
   // Longest edge, in pixels, after the phone shrinks the photo.
   // 1024 keeps leaf texture readable and still uploads on a weak signal.

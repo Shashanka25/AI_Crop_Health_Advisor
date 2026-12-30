@@ -25,6 +25,7 @@ ADVICE RULES
 - Order the steps: field care first, then natural or biological options, chemicals last.
 - Every step must be something a smallholder can do with what a village has.
 - Chemicals: name the ACTIVE INGREDIENT only. Never a brand. Never a dose, concentration, or litres per acre. Always point to the label on the pack and the local agriculture officer.
+- Always write the active ingredient in English letters too, so it can be checked against the pack.
 - Never suggest a pesticide banned in India or classed by WHO as highly hazardous.
 - Say when each step should happen: today, this week, only if it spreads.
 

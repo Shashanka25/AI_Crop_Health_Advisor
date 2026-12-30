@@ -15,8 +15,10 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 import os
 import re
+import sys
 import time
 from collections import defaultdict, deque
 from pathlib import Path
@@ -27,12 +29,25 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-from .safety import sanitise
+try:
+    from .safety import sanitise
+except ImportError:
+    # Vercel loads this file on its own, not as part of the `backend`
+    # package, so the relative import has no parent to resolve against.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from safety import sanitise
+
+log = logging.getLogger("patta")
 
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT_TEMPLATE = (Path(__file__).parent / "prompt.txt").read_text(encoding="utf-8")
 
-MODEL = os.getenv("PATTA_MODEL", "claude-sonnet-4-6")
+MODEL = os.getenv("PATTA_MODEL", "claude-sonnet-5-6")
+# How hard the model thinks before it answers. Set it to an empty string
+# for a model that does not accept the setting.
+EFFORT = os.getenv("PATTA_EFFORT", "low")
+# Thinking counts towards this, so it is far more than the reply needs.
+MAX_TOKENS = 8000
 MAX_EDGE = int(os.getenv("PATTA_MAX_EDGE", "1024"))
 MAX_UPLOAD_MB = 12
 RATE_LIMIT = (20, 300)  # 20 requests per 5 minutes per IP
@@ -99,7 +114,7 @@ def health() -> dict:
 
 
 @app.post("/api/diagnose")
-async def api_diagnose(
+def api_diagnose(
     request: Request,
     photo: UploadFile = File(...),
     language: str = Form("English"),
@@ -110,7 +125,7 @@ async def api_diagnose(
     if _rate_limited(ip):
         raise HTTPException(status_code=429, detail="Too many requests. Wait a minute.")
 
-    raw = await photo.read()
+    raw = photo.file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Empty photo.")
     if len(raw) > MAX_UPLOAD_MB * 1024 * 1024:
@@ -133,37 +148,18 @@ async def api_diagnose(
     except ImportError:
         raise HTTPException(status_code=500, detail="anthropic package not installed.")
 
+    # No key means no diagnosis. Say so, and let the app show a sample
+    # that is labelled as one. Never invent a reading for a real photo.
     if not os.getenv("ANTHROPIC_API_KEY"):
-        import random
-        diseases = ["Early Blight", "Late Blight", "Leaf Spot", "Rust", "Nutrient Deficiency", "Powdery Mildew"]
-        disease = random.choice(diseases)
-        mock_response = {
-            "ok": True,
-            "is_plant": True,
-            "image_quality": "good",
-            "crop": crop if crop != "not stated" else "Unknown Crop",
-            "problem": disease,
-            "problem_local": disease,
-            "confidence": round(random.uniform(0.65, 0.95), 2),
-            "severity": random.choice(["low", "moderate", "high"]),
-            "spread_risk": "medium",
-            "what_i_see": f"I see signs of {disease} on the leaves. There are characteristic spots and discoloration.",
-            "why_it_happens": "This usually happens due to excessive moisture, poor air circulation, or fungal pathogens in the soil.",
-            "steps": [
-                {"kind": "field", "title": "Pruning", "detail": "Remove and destroy affected leaves immediately.", "when": "Immediately"},
-                {"kind": "organic", "title": "Neem Oil", "detail": "Apply neem oil to protect healthy foliage.", "when": "Evening, every 7 days"}
-            ],
-            "prevention": ["Ensure proper spacing", "Water at the base, avoid wetting leaves", "Rotate crops yearly"],
-            "see_expert_if": ["The problem spreads rapidly", "More than 50% of the plant is affected"],
-            "neighbour_alert": ""
-        }
-        return JSONResponse(sanitise(mock_response, fallback_crop=crop if crop != "not stated" else ""))
+        raise HTTPException(status_code=503, detail="Diagnosis is not set up on this server.")
 
     client = Anthropic()
+    options = {"output_config": {"effort": EFFORT}} if EFFORT else {}
     try:
         message = client.messages.create(
             model=MODEL,
-            max_tokens=2000,
+            max_tokens=MAX_TOKENS,
+            **options,
             messages=[{
                 "role": "user",
                 "content": [
@@ -177,7 +173,12 @@ async def api_diagnose(
             }],
         )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Model call failed: {exc}")
+        log.warning("model call failed: %s", exc)
+        raise HTTPException(status_code=502, detail="The model could not be reached.")
+
+    if message.stop_reason in ("refusal", "max_tokens"):
+        log.warning("model stopped early: %s", message.stop_reason)
+        raise HTTPException(status_code=502, detail="The model did not finish its answer.")
 
     text = "".join(block.text for block in message.content if block.type == "text")
 
@@ -186,7 +187,7 @@ async def api_diagnose(
     except Exception:
         raise HTTPException(status_code=502, detail="Model did not return usable JSON.")
 
-    result = sanitise(parsed, fallback_crop=crop if crop != "not stated" else "")
+    result = sanitise(parsed, fallback_crop=crop if crop != "not stated" else "", language=language)
 
     # Opt-in, anonymous, and no photo: the seed of the outbreak map on
     # the roadmap. Off unless PATTA_LOG_SCANS=1.

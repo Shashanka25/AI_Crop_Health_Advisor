@@ -3,7 +3,9 @@
    all — the farmer still gets the camera, their saved scans and the
    sample cases. Diagnosis itself needs the network and says so. */
 
-const SHELL = 'patta-shell-v1';
+// Raise this number whenever a file below changes, or phones that already
+// have the app keep running the old copy.
+const SHELL = 'patta-shell-v2';
 const FILES = [
   './', './index.html',
   './css/app.css',

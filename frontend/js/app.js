@@ -175,15 +175,21 @@ async function runDiagnosis() {
       signal: state.controller.signal
     });
     const result = normalise(data, cropName());
+    if (!result.is_plant) {
+      const box = $('#photoFlag');
+      box.textContent = t('errNotPlant'); box.hidden = false;
+      go('scan'); return;
+    }
+    if (result.problem === '—' && !result.steps.length) throw new Error('empty reading');
     finish(result, state.photo.dataUrl, state.photo.thumb);
   } catch (err) {
     if (err?.name === 'AbortError' || err?.code === 'cancelled') {
       go('scan'); toast(t('cancelled')); return;
     }
-    // Never leave the farmer on an error screen with nothing to look at.
-    const fallbackId = state.crop === 'rice' ? 'rice_blast' : 'tomato_early_blight';
-    const { data } = sampleCase(fallbackId, state.lang);
-    finish(normalise(data), state.photo.dataUrl, state.photo.thumb);
+    // Never leave the farmer on an error screen with nothing to look at —
+    // but a sample must look like a sample. It gets its own drawing, a
+    // banner that stays, and no place among the farmer's scans.
+    showSample(state.crop === 'rice' ? 'rice_blast' : 'tomato_early_blight', { save: false });
     toast(t(errorKey(err)));
   } finally {
     clearInterval(ticker);
@@ -200,18 +206,20 @@ function errorKey(err) {
   }
 }
 
-function showSample(id) {
+function showSample(id, { save = true } = {}) {
   stopSpeaking();
   const { data, image } = sampleCase(id, state.lang);
-  finish(normalise(data), image, image);
+  const result = normalise(data);
+  result.sample = true;
+  finish(result, image, image, save);
 }
 
-function finish(result, imageUrl, thumb) {
+function finish(result, imageUrl, thumb, save = true) {
   result.image = imageUrl;
   result.ts = Date.now();
   result.lang = state.lang;
   state.result = result;
-  saveScan({ id: String(result.ts), ts: result.ts, lang: state.lang, thumb, data: result });
+  if (save) saveScan({ id: String(result.ts), ts: result.ts, lang: state.lang, thumb, data: result });
   renderResult(result);
   go('result');
 }
@@ -228,6 +236,7 @@ function renderResult(r) {
   const hasChemical = r.steps.some(s => s.kind === 'chemical');
 
   $('#result').innerHTML = `
+  ${r.sample ? `<p class="caution caution--top" role="note"><svg class="ic"><use href="#i-warn"/></svg><span>${esc(t('sampleNotice'))}</span></p>` : ''}
   <div class="verdict sev-${esc(r.severity)}">
     ${r.image ? `<img class="verdict__photo" src="${esc(r.image)}" alt="">` : ''}
     <div class="verdict__body">
@@ -249,6 +258,7 @@ function renderResult(r) {
       ${r.spread_risk !== 'low' ? `<p class="hint">${esc(t('spread'))}: <b>${esc(spread)}</b></p>` : ''}
 
       ${low ? `<p class="caution"><svg class="ic"><use href="#i-warn"/></svg><span>${esc(t('lowConf'))}</span></p>` : ''}
+      ${r.image_quality === 'poor' ? `<p class="caution"><svg class="ic"><use href="#i-camera"/></svg><span>${esc(r.retake_tip || t('errBlurry'))}</span></p>` : ''}
     </div>
 
     <div class="actions">
@@ -313,7 +323,7 @@ function renderResult(r) {
 let speaking = false;
 
 function speechText(r) {
-  const parts = [r.problem];
+  const parts = r.sample ? [t('sampleNotice'), r.problem] : [r.problem];
   if (r.what_i_see) parts.push(r.what_i_see);
   parts.push(t('planTitle') + '.');
   r.steps.forEach((s, i) => parts.push(`${i + 1}. ${s.title}. ${s.detail}`));
@@ -396,6 +406,7 @@ function toggleMic() {
 
 function shareText(r) {
   const lines = [
+    ...(r.sample ? [t('sampleNotice'), ''] : []),
     `${r.problem}${r.crop ? ' — ' + r.crop : ''}`,
     `${t('confidence')}: ${Math.round(r.confidence * 100)}%`,
     '',
@@ -434,7 +445,7 @@ function renderHistory() {
       <img src="${esc(s.thumb || s.data.image || '')}" alt="">
       <button type="button" class="linkbtn" data-open="${esc(s.id)}" style="text-align:left">
         <b><span class="dot sev-${esc(s.data.severity)}"></span>${esc(s.data.problem)}</b>
-        <small>${esc(s.data.crop || '')} · ${new Date(s.ts).toLocaleDateString(LANGS[s.lang]?.bcp || 'en-IN')}</small>
+        <small>${s.data.sample ? esc(t('sampleTag')) + ' · ' : ''}${esc(s.data.crop || '')} · ${new Date(s.ts).toLocaleDateString(LANGS[s.lang]?.bcp || 'en-IN')}</small>
       </button>
       <button type="button" class="iconbtn" data-del="${esc(s.id)}" aria-label="${esc(t('delete'))}">
         <svg class="ic"><use href="#i-trash"/></svg>

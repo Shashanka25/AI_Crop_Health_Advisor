@@ -16,7 +16,7 @@ Have ready: the app open on the capture screen, a printed photo of a diseased le
 
 ## If something breaks
 
-- **No network** → the sample case appears on its own. Say: "It falls back to a saved case. A demo should not die on stage."
+- **No network** → a sample case appears on its own, marked as a sample. Say: "It falls back to a saved case. A demo should not die on stage."
 - **No leaf** → tap *Try a tomato sample*.
 - **No voice for Telugu on the demo phone** → switch to English for the Listen step and say the phone is missing the voice pack, not the app.
 

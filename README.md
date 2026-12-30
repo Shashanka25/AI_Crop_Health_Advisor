@@ -48,7 +48,16 @@ Serve `frontend/` with VS Code Live Server, put your key in `frontend/js/config.
 
 > Anyone who opens DevTools can read that key. Fine for a laptop on a desk, never for anything you put online. Option B exists for this reason.
 
-Whichever route you pick, the app falls back to the sample cases if the network or the model fails. A demo should not die on stage.
+Whichever route you pick, the app falls back to a sample case if the network or the model fails. It is marked as a sample on screen, uses its own drawing instead of the photo, and is not saved with the user's scans.
+
+### Check the backend:
+
+```bash
+pip install -r backend/requirements.txt pytest httpx
+python -m pytest tests -q
+```
+
+No API key or network needed. The tests cover the dose and banned-pesticide filter in English, Hindi and Telugu, and what the API does when no key is set.
 
 ---
 

@@ -15,6 +15,7 @@ The worst thing this project can do is make a farmer spend money on the wrong ch
 **2. The server filter** (`backend/safety.py`) — assumes layer 1 sometimes fails
 
 - Any sentence containing a dose is deleted whole. Removing just the number leaves "Use , per pump", which reads like a typo and invites a guess.
+- The dose filter reads English, Hindi and Telugu units, digits and number words.
 - A step naming a banned active is dropped, and the response records which one in `filtered`.
 - Below 60% confidence, an agriculture-officer referral is inserted as step one, even if the model did not offer it.
 - Every field is type-checked and clamped; steps are re-sorted so chemicals are always last.

@@ -50,10 +50,10 @@
 |---|---|
 | Photo too dark | "Too dark to read. Move into daylight and try again." |
 | Photo blurry | "Hold still, tap the leaf to focus, and take it again." |
-| Not a plant | "That does not look like a plant. Photograph a leaf, filling the frame." |
-| Network down | The sample case appears, with "Offline — showing a saved sample case." |
+| Not a plant | "That does not look like a plant. Photograph a leaf, filling the frame." No diagnosis is shown. |
+| Network down, or no key on the server | A sample case with its own drawing and a banner that stays: "This is a sample case, not a reading of your photo." It is not saved to the scans. |
 | Rate limited | "Too many requests right now. Wait a minute and try again." |
-| Model returned junk | Sample case, plus "Something went wrong. Try again." |
+| Model returned junk | The same labelled sample case, plus "Something went wrong. Try again." |
 | Cancelled mid-scan | Back to the viewfinder. "Stopped. Nothing was saved." |
 | No voice for the language | "This phone has no voice for this language. Install it in Settings, or read the text." |
 | Speech recognition missing | The mic hint says to type instead; the field still works. |

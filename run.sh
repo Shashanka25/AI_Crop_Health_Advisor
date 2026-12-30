@@ -3,6 +3,10 @@
 set -e
 cd "$(dirname "$0")"
 
+if [ -f .env ]; then
+  set -a; . ./.env; set +a
+fi
+
 if [ -z "$ANTHROPIC_API_KEY" ]; then
   echo "ANTHROPIC_API_KEY is not set — the app will fall back to sample cases."
   echo "  export ANTHROPIC_API_KEY=sk-ant-..."

@@ -229,7 +229,8 @@ textarea, input[type=text]{ flex:1; min-width:0; font:inherit; font-size:16.5px;
 .caution{ display:flex; gap:10px; padding:12px; border-radius:var(--r-m); font-size:15px;
   background:color-mix(in srgb, var(--chilli) 12%, var(--surface));
   border:1px solid color-mix(in srgb, var(--chilli) 38%, transparent); }
-.caution .ic{ color:var(--chilli); }
+.caution .ic{ color:var(--chilli); flex:none; }
+.caution--top{ margin:0 0 14px; font-weight:600; }
 
 .actions{ display:flex; flex-wrap:wrap; gap:8px; padding:0 16px 16px; }
 .actions .btn{ flex:1 1 138px; }
@@ -486,9 +487,9 @@ window.__PATTA_SINGLE_FILE__ = true;
      3. direct    — anthropicKey is set. Convenient for a classroom
                     demo, unsafe anywhere else: the key is visible to
                     anyone who opens DevTools. Never deploy this.
-     4. samples   — nothing configured, or the network failed. The two
-                    built-in cases answer instead, so the demo never
-                    dies on stage.
+     4. samples   — nothing configured, or the network failed. A
+                    built-in case is shown instead, clearly marked as a
+                    sample and never as a reading of the user's photo.
    ───────────────────────────────────────────────────────────── */
 
 const CONFIG = {
@@ -499,7 +500,8 @@ const CONFIG = {
   // Leave empty. Only fill this for a local demo you will not publish.
   anthropicKey: '',
 
-  model: 'claude-sonnet-4-6',
+  model: 'claude-sonnet-5-6',
+  effort: 'low',   // how hard the model thinks; '' for a model without the setting
 
   // Longest edge, in pixels, after the phone shrinks the photo.
   // 1024 keeps leaf texture readable and still uploads on a weak signal.
@@ -581,7 +583,8 @@ const T = {
     errNet: 'Could not reach the AI. Check your connection, or try a sample case.',
     errBusy: 'Too many requests right now. Wait a minute and try again.',
     errGeneric: 'Something went wrong. Try again, or try a sample case.',
-    offlineSample: 'Offline — showing a saved sample case.',
+    offlineSample: 'The AI is not available — showing a sample case.',
+    sampleNotice: 'This is a sample case, not a reading of your photo. Do not treat your crop from it.', sampleTag: 'Sample',
     copied: 'Copied. Paste it into WhatsApp.',
     noVoice: 'This phone has no voice for this language. Install it in Settings, or read the text.'
   },
@@ -626,7 +629,8 @@ const T = {
     errNet: 'AI అందుబాటులో లేదు. కనెక్షన్ చూసుకోండి, లేదా నమూనా కేసు చూడండి.',
     errBusy: 'ఇప్పుడు చాలా అభ్యర్థనలు ఉన్నాయి. ఒక నిమిషం ఆగి ప్రయత్నించండి.',
     errGeneric: 'ఏదో తప్పు జరిగింది. మళ్ళీ ప్రయత్నించండి, లేదా నమూనా కేసు చూడండి.',
-    offlineSample: 'ఆఫ్‌లైన్ — సేవ్ చేసిన నమూనా కేసు చూపుతున్నాను.',
+    offlineSample: 'AI అందుబాటులో లేదు — నమూనా కేసు చూపుతున్నాను.',
+    sampleNotice: 'ఇది నమూనా కేసు మాత్రమే, మీ ఫోటో ఫలితం కాదు. దీన్ని చూసి మీ పంటకు మందు వేయకండి.', sampleTag: 'నమూనా',
     copied: 'కాపీ అయ్యింది. వాట్సాప్‌లో పేస్ట్ చేయండి.',
     noVoice: 'ఈ భాషకు ఫోన్‌లో వాయిస్ లేదు. సెట్టింగ్స్‌లో ఇన్‌స్టాల్ చేయండి, లేదా చదువుకోండి.'
   },
@@ -671,7 +675,8 @@ const T = {
     errNet: 'AI तक नहीं पहुँच पाए। कनेक्शन देखें, या नमूना केस देखें।',
     errBusy: 'अभी बहुत अनुरोध हैं। एक मिनट रुककर फिर कोशिश करें।',
     errGeneric: 'कुछ गड़बड़ हुई। फिर कोशिश करें, या नमूना केस देखें।',
-    offlineSample: 'ऑफलाइन — सेव किया हुआ नमूना केस दिखा रहे हैं।',
+    offlineSample: 'AI उपलब्ध नहीं है — नमूना केस दिखा रहे हैं।',
+    sampleNotice: 'यह सिर्फ नमूना केस है, आपकी फोटो का नतीजा नहीं। इसे देखकर अपनी फसल का इलाज न करें।', sampleTag: 'नमूना',
     copied: 'कॉपी हो गया। व्हाट्सएप में पेस्ट करें।',
     noVoice: 'इस भाषा के लिए फोन में आवाज़ नहीं है। सेटिंग्स में इंस्टॉल करें, या पढ़ लें।'
   }
@@ -905,6 +910,7 @@ ADVICE RULES
 - Order the steps: field care first, then natural or biological options, chemicals last.
 - Every step must be something a smallholder can do with what a village has.
 - Chemicals: name the ACTIVE INGREDIENT only. Never a brand. Never a dose, concentration, or litres per acre. Always point to the label on the pack and the local agriculture officer.
+- Always write the active ingredient in English letters too, so it can be checked against the pack.
 - Never suggest a pesticide banned in India or classed by WHO as highly hazardous.
 - Say when each step should happen: today, this week, only if it spreads.
 
@@ -1069,6 +1075,7 @@ async function diagnose({ blob, language, crop, note, signal }) {
       method: 'POST', body: fd, signal
     });
     if (res.status === 429) throw tagged('busy');
+    if (res.status === 503) throw tagged('nobackend');   // no key on the server
     if (!res.ok) throw tagged('net');
     return { data: await res.json(), via: 'backend' };
   }
@@ -1084,7 +1091,8 @@ async function diagnose({ blob, language, crop, note, signal }) {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model: CONFIG.model, max_tokens: 2000,
+        model: CONFIG.model, max_tokens: 8000,
+        ...(CONFIG.effort ? { output_config: { effort: CONFIG.effort } } : {}),
         messages: [{ role: 'user', content: [
           { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } },
           { type: 'text', text: prompt }
@@ -1094,6 +1102,7 @@ async function diagnose({ blob, language, crop, note, signal }) {
     if (res.status === 429) throw tagged('busy');
     if (!res.ok) throw tagged('net');
     const body = await res.json();
+    if (body.stop_reason === 'refusal' || body.stop_reason === 'max_tokens') throw tagged('parse');
     const text = body.content.filter(b => b.type === 'text').map(b => b.text).join('');
     return { data: parseLoose(text), via: 'direct' };
   }
@@ -1127,7 +1136,23 @@ function parseLoose(text) {
    second dose-stripping pass runs here too: the backend does it
    properly, but the direct route has no backend to do it. */
 
-const DOSE = /\b\d+(?:[.,]\d+)?\s*(?:ml|l|litres?|liters?|g|gm|grams?|kg|tsp|tbsp|teaspoons?|tablespoons?)\b/i;
+// Keep these in step with backend/safety.py. No word boundary after the
+// Hindi and Telugu units: \b only understands Latin letters.
+const DIGIT = '[0-9०-९౦-౯]';
+const LATIN_UNITS = '(?:ml|cc|l|litres?|liters?|mg|g|gm|gms|grams?|kg|kgs|kilos?|' +
+  'tsp|tbsp|teaspoons?|tablespoons?|spoons?|spoonfuls?|capfuls?)\\b';
+const LOCAL_UNITS = '(?:मि\\.?\\s?ली|मिली|एम\\.?\\s?एल|ली\\.|लीटर|लिटर|ग्राम|ग्रा\\.|कि\\.?\\s?ग्रा|किलो|' +
+  'मिलीग्राम|सीसी|चम्मच|ढक्कन|' +
+  'మి\\.?\\s?లీ|మిల్లీ|మిలీ|ఎం\\.?\\s?ఎల్|లీ\\.|లీటర|గ్రాము|గ్రా\\.|గ్రా(?![\\u0C00-\\u0C7F])|' +
+  'కి\\.?\\s?గ్రా|కిలో|కేజీ|సీసీ|చెంచా|స్పూన్|మూత)';
+const LATIN_NUMBERS = '\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half)\\s+(?:an?\\s+)?';
+const LOCAL_NUMBERS = '(?:आधा|आधी|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|' +
+  'అర|ఒక|రెండు|మూడు|నాలుగు|ఐదు|ఆరు|ఏడు|ఎనిమిది|తొమ్మిది|పది)\\s+';
+const DOSE = new RegExp(
+  `(?:${DIGIT}\\s*(?:${LATIN_UNITS}|${LOCAL_UNITS})` +
+  `|${LATIN_NUMBERS}${LATIN_UNITS}` +
+  `|${LOCAL_NUMBERS}(?:${LATIN_UNITS}|${LOCAL_UNITS}))`, 'i');
+const JOINERS = /[\u200b\u200c\u200d]/g;   // invisible marks some keyboards add
 
 function normalise(raw, fallbackCrop) {
   const d = raw && typeof raw === 'object' ? raw : {};
@@ -1138,9 +1163,9 @@ function normalise(raw, fallbackCrop) {
 
   const steps = (Array.isArray(d.steps) ? d.steps : []).slice(0, 6).map(s => ({
     kind: oneOf(s?.kind, ['field', 'organic', 'chemical'], 'field'),
-    title: str(s?.title),
+    title: stripDose(str(s?.title)),
     detail: stripDose(str(s?.detail)),
-    when: str(s?.when)
+    when: stripDose(str(s?.when))
   })).filter(s => s.title);
 
   // Chemicals last, whatever order the model used.
@@ -1158,12 +1183,12 @@ function normalise(raw, fallbackCrop) {
     confidence: Math.max(0, Math.min(1, num(d.confidence, 0.5))),
     severity: oneOf(d.severity, ['low', 'moderate', 'high'], 'moderate'),
     spread_risk: oneOf(d.spread_risk, ['low', 'medium', 'high'], 'low'),
-    what_i_see: str(d.what_i_see),
-    why_it_happens: str(d.why_it_happens),
+    what_i_see: stripDose(str(d.what_i_see)),
+    why_it_happens: stripDose(str(d.why_it_happens)),
     steps,
-    prevention: list(d.prevention),
-    see_expert_if: list(d.see_expert_if),
-    neighbour_alert: str(d.neighbour_alert)
+    prevention: list(d.prevention).map(stripDose).filter(Boolean),
+    see_expert_if: list(d.see_expert_if).map(stripDose).filter(Boolean),
+    neighbour_alert: stripDose(str(d.neighbour_alert))
   };
 }
 
@@ -1173,8 +1198,8 @@ function normalise(raw, fallbackCrop) {
 function stripDose(s) {
   return s
     .replace(/[®™]/g, '')
-    .split(/(?<=[.!?।])\s+/)
-    .filter(part => part.trim() && !DOSE.test(part))
+    .split(/(?<=[.!?।])(?<!(?:ली|లీ|ग्रा|గ్రా)\.)\s+/)   // not the stop in "मि.ली."
+    .filter(part => part.trim() && !DOSE.test(part.replace(JOINERS, '')))
     .join(' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -1360,15 +1385,21 @@ async function runDiagnosis() {
       signal: state.controller.signal
     });
     const result = normalise(data, cropName());
+    if (!result.is_plant) {
+      const box = $('#photoFlag');
+      box.textContent = t('errNotPlant'); box.hidden = false;
+      go('scan'); return;
+    }
+    if (result.problem === '—' && !result.steps.length) throw new Error('empty reading');
     finish(result, state.photo.dataUrl, state.photo.thumb);
   } catch (err) {
     if (err?.name === 'AbortError' || err?.code === 'cancelled') {
       go('scan'); toast(t('cancelled')); return;
     }
-    // Never leave the farmer on an error screen with nothing to look at.
-    const fallbackId = state.crop === 'rice' ? 'rice_blast' : 'tomato_early_blight';
-    const { data } = sampleCase(fallbackId, state.lang);
-    finish(normalise(data), state.photo.dataUrl, state.photo.thumb);
+    // Never leave the farmer on an error screen with nothing to look at —
+    // but a sample must look like a sample. It gets its own drawing, a
+    // banner that stays, and no place among the farmer's scans.
+    showSample(state.crop === 'rice' ? 'rice_blast' : 'tomato_early_blight', { save: false });
     toast(t(errorKey(err)));
   } finally {
     clearInterval(ticker);
@@ -1385,18 +1416,20 @@ function errorKey(err) {
   }
 }
 
-function showSample(id) {
+function showSample(id, { save = true } = {}) {
   stopSpeaking();
   const { data, image } = sampleCase(id, state.lang);
-  finish(normalise(data), image, image);
+  const result = normalise(data);
+  result.sample = true;
+  finish(result, image, image, save);
 }
 
-function finish(result, imageUrl, thumb) {
+function finish(result, imageUrl, thumb, save = true) {
   result.image = imageUrl;
   result.ts = Date.now();
   result.lang = state.lang;
   state.result = result;
-  saveScan({ id: String(result.ts), ts: result.ts, lang: state.lang, thumb, data: result });
+  if (save) saveScan({ id: String(result.ts), ts: result.ts, lang: state.lang, thumb, data: result });
   renderResult(result);
   go('result');
 }
@@ -1413,6 +1446,7 @@ function renderResult(r) {
   const hasChemical = r.steps.some(s => s.kind === 'chemical');
 
   $('#result').innerHTML = `
+  ${r.sample ? `<p class="caution caution--top" role="note"><svg class="ic"><use href="#i-warn"/></svg><span>${esc(t('sampleNotice'))}</span></p>` : ''}
   <div class="verdict sev-${esc(r.severity)}">
     ${r.image ? `<img class="verdict__photo" src="${esc(r.image)}" alt="">` : ''}
     <div class="verdict__body">
@@ -1434,6 +1468,7 @@ function renderResult(r) {
       ${r.spread_risk !== 'low' ? `<p class="hint">${esc(t('spread'))}: <b>${esc(spread)}</b></p>` : ''}
 
       ${low ? `<p class="caution"><svg class="ic"><use href="#i-warn"/></svg><span>${esc(t('lowConf'))}</span></p>` : ''}
+      ${r.image_quality === 'poor' ? `<p class="caution"><svg class="ic"><use href="#i-camera"/></svg><span>${esc(r.retake_tip || t('errBlurry'))}</span></p>` : ''}
     </div>
 
     <div class="actions">
@@ -1498,7 +1533,7 @@ function renderResult(r) {
 let speaking = false;
 
 function speechText(r) {
-  const parts = [r.problem];
+  const parts = r.sample ? [t('sampleNotice'), r.problem] : [r.problem];
   if (r.what_i_see) parts.push(r.what_i_see);
   parts.push(t('planTitle') + '.');
   r.steps.forEach((s, i) => parts.push(`${i + 1}. ${s.title}. ${s.detail}`));
@@ -1581,6 +1616,7 @@ function toggleMic() {
 
 function shareText(r) {
   const lines = [
+    ...(r.sample ? [t('sampleNotice'), ''] : []),
     `${r.problem}${r.crop ? ' — ' + r.crop : ''}`,
     `${t('confidence')}: ${Math.round(r.confidence * 100)}%`,
     '',
@@ -1619,7 +1655,7 @@ function renderHistory() {
       <img src="${esc(s.thumb || s.data.image || '')}" alt="">
       <button type="button" class="linkbtn" data-open="${esc(s.id)}" style="text-align:left">
         <b><span class="dot sev-${esc(s.data.severity)}"></span>${esc(s.data.problem)}</b>
-        <small>${esc(s.data.crop || '')} · ${new Date(s.ts).toLocaleDateString(LANGS[s.lang]?.bcp || 'en-IN')}</small>
+        <small>${s.data.sample ? esc(t('sampleTag')) + ' · ' : ''}${esc(s.data.crop || '')} · ${new Date(s.ts).toLocaleDateString(LANGS[s.lang]?.bcp || 'en-IN')}</small>
       </button>
       <button type="button" class="iconbtn" data-del="${esc(s.id)}" aria-label="${esc(t('delete'))}">
         <svg class="ic"><use href="#i-trash"/></svg>
