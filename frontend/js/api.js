@@ -98,7 +98,8 @@ export async function resolveRoute() {
         if (limits?.images) return { name: 'claude', sample };
       }
     }
-    if (CONFIG.apiBase !== '' || location.protocol.startsWith('http')) {
+    // The one-file build is opened on its own, with no server behind it.
+    if (CONFIG.apiBase !== '' || (location.protocol.startsWith('http') && !window.__PATTA_SINGLE_FILE__)) {
       return { name: 'backend' };
     }
     if (CONFIG.anthropicKey) return { name: 'direct' };

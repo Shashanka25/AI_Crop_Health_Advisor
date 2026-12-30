@@ -29,6 +29,12 @@ OUT = ROOT / "dist" / "patta.html"
 # Dependency order matters: a module may only use what is above it.
 MODULES = ["config.js", "i18n.js", "data.js", "prompt.js", "api.js", "app.js"]
 
+SEARCH = (
+    "Patta reads a photo of a sick crop leaf and gives a farmer a treatment plan in English, "
+    "Telugu or Hindi, read aloud. Take or choose a photo, pick the crop, tap Diagnose. Dark or "
+    "light screen with a viewfinder and marigold buttons. Also a plant disease or crop doctor app."
+)
+
 IMPORT_LINE = re.compile(r"^\s*import\s+.*?from\s+['\"].*?['\"];?\s*$", re.MULTILINE)
 EXPORT_KW = re.compile(r"^export\s+", re.MULTILINE)
 
@@ -70,6 +76,9 @@ def main() -> int:
         '<link rel="apple-touch-icon" href="./icons/icon-192.png">',
         f'<link rel="apple-touch-icon" href="{data_uri(SRC / "icons" / "icon-192.png")}">',
     )
+
+    # Claude's artifact gallery searches this description.
+    html = html.replace("</title>", "</title>\n<meta name=\"claude:search\" content=\"" + SEARCH + "\">", 1)
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(html, encoding="utf-8")

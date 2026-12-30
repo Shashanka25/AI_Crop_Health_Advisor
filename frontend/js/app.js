@@ -199,11 +199,11 @@ async function runDiagnosis() {
 
 function errorKey(err) {
   switch (err?.code) {
-    case 'busy': return 'errBusy';
+    case 'busy': case 'rate_limited': return 'errBusy';
     case 'limit': return 'errLimit';
     case 'photo': return 'errGeneric';
     case 'net': return 'errNet';
-    case 'nobackend': return 'offlineSample';
+    case 'nobackend': case 'not_granted': return 'offlineSample';
     default: return navigator.onLine ? 'errGeneric' : 'errNet';
   }
 }
