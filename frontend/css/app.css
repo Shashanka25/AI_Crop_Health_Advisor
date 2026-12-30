@@ -83,6 +83,7 @@ body{
 .sr-only{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 .muted{ color:var(--ink-2); }
 .hint{ font-size:14.5px; color:var(--ink-2); margin:6px 0 0; }
+#googleNote{ margin:0 0 16px; }
 
 :focus-visible{ outline:3px solid var(--marigold); outline-offset:2px; border-radius:4px; }
 

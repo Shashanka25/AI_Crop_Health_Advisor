@@ -7,7 +7,9 @@ Smallholder farmers notice a crop disease late and reach an expert later still. 
 
 Patta gives a first useful answer in under a minute, on the phone the farmer already owns.
 
-**Try it now:** <https://claude.ai/artifact/Qu5C8bsChUkChEpN4kjozR> — the same `dist/patta.html` in this repo, running live. Photograph or upload a leaf and it really does diagnose it; open it on a phone to see the layout it was designed for.
+**Try it now:** <https://ai-crop-health-advisor.vercel.app> — open it on a phone to see the layout it was designed for.
+
+The same app, as the single file `dist/patta.html`, also runs [as a Claude artifact](https://claude.ai/artifact/Qu5C8bsChUkChEpN4kjozR) on the viewer's own Claude account. That link only opens for people it has been shared with.
 
 ---
 
@@ -36,11 +38,15 @@ Open `dist/patta.html` in any browser. One file, no server, no key. The two buil
 
 ```bash
 pip install -r backend/requirements.txt
-export ANTHROPIC_API_KEY=sk-ant-...        # Windows: set ANTHROPIC_API_KEY=...
+export GEMINI_API_KEY=...        # Windows: set GEMINI_API_KEY=...
 uvicorn backend.main:app --reload --port 8000
 ```
 
 Open <http://127.0.0.1:8000>. The backend serves the frontend, so there is no CORS to fight, and the key never leaves the server. Then set `apiBase` in `frontend/js/config.js` to `''` (same origin — already the default).
+
+Get a free Gemini key at <https://aistudio.google.com/api-keys>. To use Claude instead, set `ANTHROPIC_API_KEY`; that needs API credit. With both set, Gemini answers unless `PATTA_PROVIDER=claude`.
+
+> **What Gemini's free tier means.** There is a daily limit. Google may use the photos and answers to improve its products, and people there may see them, so the app says this before a photo is sent. Google does not allow a free-tier app to serve people in the EEA, the UK or Switzerland, so on Vercel the server turns those visitors away.
 
 ### Option C — frontend only, for a classroom demo:
 
@@ -57,7 +63,7 @@ pip install -r backend/requirements.txt pytest httpx
 python -m pytest tests -q
 ```
 
-No API key or network needed. The tests cover the dose and banned-pesticide filter in English, Hindi and Telugu, and what the API does when no key is set.
+No API key or network needed. The tests cover the dose and banned-pesticide filter in English, Hindi and Telugu, which AI service is chosen, and what the API does when a key is missing or a limit is reached.
 
 ---
 
@@ -92,6 +98,7 @@ ai-crop-health-advisor/
 │   └── manifest.webmanifest   installable PWA
 ├── backend/
 │   ├── main.py                one endpoint, rate limited
+│   ├── readers.py             asks Gemini or Claude to read the photo
 │   ├── vercel_app.py          entry point on Vercel, reports startup errors
 │   ├── safety.py              the last gate before advice reaches a farmer
 │   └── prompt.txt             same rules as prompt.js — keep them in sync

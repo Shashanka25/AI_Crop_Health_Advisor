@@ -107,6 +107,18 @@ export async function resolveRoute() {
   return routeCache;
 }
 
+/* The server may use Google's free tier, where Google can keep the photo.
+   The farmer is told before sending. If the server does not say which AI
+   it uses, assume it is that one. */
+export async function sendsToGoogle() {
+  if ((await resolveRoute()).name !== 'backend') return false;
+  try {
+    const res = await fetch(CONFIG.apiBase.replace(/\/$/, '') + '/api/health');
+    const { provider } = await res.json();
+    return provider !== 'claude' && provider !== null;
+  } catch { return true; }
+}
+
 /* ══ 3. Diagnose ════════════════════════════════════════════════ */
 
 export async function diagnose({ blob, language, crop, note, signal }) {
@@ -129,9 +141,14 @@ export async function diagnose({ blob, language, crop, note, signal }) {
     const res = await fetch(CONFIG.apiBase.replace(/\/$/, '') + '/api/diagnose', {
       method: 'POST', body: fd, signal
     });
-    if (res.status === 429) throw tagged('busy');
-    if (res.status === 503) throw tagged('nobackend');   // no key on the server
-    if (!res.ok) throw tagged('net');
+    if (res.status === 429) {
+      const { detail } = await res.json().catch(() => ({}));
+      throw tagged(detail === 'daily_limit' ? 'limit' : 'busy');
+    }
+    // The server answered, so the farmer's connection is fine. 4xx is
+    // about this photo; anything else means the AI behind it is not working.
+    if (res.status === 400 || res.status === 413) throw tagged('photo');
+    if (!res.ok) throw tagged('nobackend');
     return { data: await res.json(), via: 'backend' };
   }
 

@@ -7,9 +7,9 @@ if [ -f .env ]; then
   set -a; . ./.env; set +a
 fi
 
-if [ -z "$ANTHROPIC_API_KEY" ]; then
-  echo "ANTHROPIC_API_KEY is not set — the app will fall back to sample cases."
-  echo "  export ANTHROPIC_API_KEY=sk-ant-..."
+if [ -z "$GEMINI_API_KEY" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+  echo "No AI key is set — the app will fall back to sample cases."
+  echo "  export GEMINI_API_KEY=...      # free: https://aistudio.google.com/api-keys"
   echo
 fi
 

@@ -3,7 +3,7 @@ Patta backend — one endpoint that turns a leaf photo into a plan.
 
 Run it:
     pip install -r backend/requirements.txt
-    export ANTHROPIC_API_KEY=sk-ant-...
+    export GEMINI_API_KEY=...            # free tier, or ANTHROPIC_API_KEY for Claude
     uvicorn backend.main:app --reload --port 8000
 
 Then open http://127.0.0.1:8000/ — the frontend is served from here,
@@ -12,7 +12,6 @@ so there is no CORS to fight and no key in the browser.
 
 from __future__ import annotations
 
-import base64
 import io
 import json
 import logging
@@ -30,11 +29,13 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 try:
+    from .readers import ReaderError, model_name, provider, read_leaf
     from .safety import sanitise
 except ImportError:
     # Vercel loads this file on its own, not as part of the `backend`
     # package, so the relative import has no parent to resolve against.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from readers import ReaderError, model_name, provider, read_leaf
     from safety import sanitise
 
 log = logging.getLogger("patta")
@@ -42,12 +43,6 @@ log = logging.getLogger("patta")
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT_TEMPLATE = (Path(__file__).parent / "prompt.txt").read_text(encoding="utf-8")
 
-MODEL = os.getenv("PATTA_MODEL") or "claude-sonnet-5-6"
-# How hard the model thinks before it answers. Set it to an empty string
-# for a model that does not accept the setting.
-EFFORT = os.getenv("PATTA_EFFORT", "low")
-# Thinking counts towards this, so it is far more than the reply needs.
-MAX_TOKENS = 8000
 try:
     MAX_EDGE = int(os.getenv("PATTA_MAX_EDGE") or 1024)
 except ValueError:
@@ -56,6 +51,21 @@ MAX_UPLOAD_MB = 12
 RATE_LIMIT = (20, 300)  # 20 requests per 5 minutes per IP
 LOG_SCANS = os.getenv("PATTA_LOG_SCANS", "0") == "1"
 LOG_PATH = ROOT / "data" / "scans.jsonl"
+
+# Google's terms do not allow an app on the free tier to serve people in
+# the EEA, the UK or Switzerland. Vercel tells us the visitor's country.
+GEMINI_FREE_TIER_BLOCKED = frozenset(
+    "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE "
+    "IS LI NO GB CH".split()
+)
+
+# What the app is told when the photo could not be read.
+READER_ERRORS = {
+    "busy": (429, "Too many requests. Wait a minute."),
+    "daily_limit": (429, "daily_limit"),  # frontend/js/api.js looks for this word
+    "unavailable": (502, "The model could not be reached."),
+    "unfinished": (502, "The model did not finish its answer."),
+}
 
 app = FastAPI(title="Patta API", version="1.0.0")
 app.add_middleware(
@@ -113,7 +123,7 @@ def _parse_loose(text: str) -> dict:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"ok": True, "model": MODEL, "key_present": bool(os.getenv("ANTHROPIC_API_KEY"))}
+    return {"ok": True, "provider": provider(), "model": model_name(), "key_present": provider() is not None}
 
 
 @app.post("/api/diagnose")
@@ -146,44 +156,18 @@ def api_diagnose(
               .replace("{{CROP}}", crop or "not stated")
               .replace("{{NOTE}}", (note or "none")[:400]))
 
-    try:
-        from anthropic import Anthropic
-    except ImportError:
-        raise HTTPException(status_code=500, detail="anthropic package not installed.")
-
     # No key means no diagnosis. Say so, and let the app show a sample
     # that is labelled as one. Never invent a reading for a real photo.
-    if not os.getenv("ANTHROPIC_API_KEY"):
+    if not provider():
         raise HTTPException(status_code=503, detail="Diagnosis is not set up on this server.")
+    if provider() == "gemini" and request.headers.get("x-vercel-ip-country") in GEMINI_FREE_TIER_BLOCKED:
+        raise HTTPException(status_code=451, detail="Diagnosis is not offered in this country.")
 
-    client = Anthropic()
-    options = {"output_config": {"effort": EFFORT}} if EFFORT else {}
     try:
-        message = client.messages.create(
-            model=MODEL,
-            max_tokens=MAX_TOKENS,
-            **options,
-            messages=[{
-                "role": "user",
-                "content": [
-                    {"type": "image", "source": {
-                        "type": "base64",
-                        "media_type": "image/jpeg",
-                        "data": base64.standard_b64encode(jpeg).decode(),
-                    }},
-                    {"type": "text", "text": prompt},
-                ],
-            }],
-        )
-    except Exception as exc:
-        log.warning("model call failed: %s", exc)
-        raise HTTPException(status_code=502, detail="The model could not be reached.")
-
-    if message.stop_reason in ("refusal", "max_tokens"):
-        log.warning("model stopped early: %s", message.stop_reason)
-        raise HTTPException(status_code=502, detail="The model did not finish its answer.")
-
-    text = "".join(block.text for block in message.content if block.type == "text")
+        text = read_leaf(jpeg, prompt)
+    except ReaderError as err:
+        status, detail = READER_ERRORS[err.reason]
+        raise HTTPException(status_code=status, detail=detail)
 
     try:
         parsed = _parse_loose(text)

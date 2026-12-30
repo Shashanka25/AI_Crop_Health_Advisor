@@ -6,6 +6,7 @@ import sys
 import types
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -13,13 +14,15 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from backend import main  # noqa: E402
+from backend import main, readers  # noqa: E402
 from backend.safety import mentions_banned, sanitise, strip_dose  # noqa: E402
 
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "PATTA_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(readers.time, "sleep", lambda _: None)
     main._hits.clear()
     return TestClient(main.app)
 
@@ -81,6 +84,87 @@ def test_reads_a_model_reply(client, monkeypatch):
 def test_unusable_replies_are_errors(client, monkeypatch, text, stop):
     reply(monkeypatch, text, stop)
     assert client.post("/api/diagnose", files=leaf()).status_code == 502
+
+
+def gemini(monkeypatch, *replies) -> list:
+    """Stand in for Google's API. Each reply is (status code, body)."""
+    calls, queue = [], list(replies)
+
+    def post(url, **kwargs):
+        calls.append(kwargs)
+        status, body = queue.pop(0) if len(queue) > 1 else queue[0]
+        return httpx.Response(status, json=body)
+
+    monkeypatch.setenv("GEMINI_API_KEY", " test-key\n")
+    monkeypatch.setattr("httpx.post", post)
+    return calls
+
+
+def said(text: str, status: str = "completed") -> tuple:
+    return 200, {"status": status, "steps": [
+        {"type": "thought", "signature": "x"},
+        {"type": "model_output", "content": [{"type": "text", "text": text}]},
+    ]}
+
+
+def test_gemini_reads_the_photo(client, monkeypatch):
+    calls = gemini(monkeypatch, said('{"problem": "Leaf spot", "confidence": 0.9}'))
+    res = client.post("/api/diagnose", files=leaf(), data={"language": "Telugu"})
+    assert res.status_code == 200
+    assert res.json()["problem"] == "Leaf spot"
+    assert calls[0]["headers"]["x-goog-api-key"] == "test-key"
+    assert calls[0]["json"]["store"] is False
+    photo, prompt = calls[0]["json"]["input"]
+    assert photo["mime_type"] == "image/jpeg" and "Answer in: Telugu" in prompt["text"]
+
+
+def test_which_service_answers(client, monkeypatch):
+    def health():
+        return client.get("/api/health").json()
+
+    assert health()["provider"] is None
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert (health()["provider"], health()["model"]) == ("claude", readers.CLAUDE_MODEL)
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    assert (health()["provider"], health()["model"]) == ("gemini", readers.GEMINI_MODEL)
+    monkeypatch.setenv("PATTA_PROVIDER", "claude")
+    assert health()["provider"] == "claude"
+    monkeypatch.setenv("GEMINI_API_KEY", "  ")
+    monkeypatch.setenv("PATTA_PROVIDER", "gemini")
+    assert health()["key_present"] is False
+
+
+@pytest.mark.parametrize("answer,status,detail", [
+    ((429, {"error": {"code": "quota_exceeded", "message": "m"}}), 429, "daily_limit"),
+    ((429, {"error": {"code": "rate_limit_exceeded", "message": "m"}}), 429, "Too many requests. Wait a minute."),
+    ((401, {"error": {"code": "authentication", "message": "m"}}), 502, "The model could not be reached."),
+    ((400, [{"error": {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT"}}]),
+     502, "The model could not be reached."),
+    ((429, [{"error": {"code": 429, "details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}}]),
+     429, "daily_limit"),
+    ((429, [{"error": {"code": 429, "details": [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]}}]),
+     429, "Too many requests. Wait a minute."),
+    ((200, ["not", "an", "object"]), 502, "The model did not finish its answer."),
+    (said("", "incomplete"), 502, "The model did not finish its answer."),
+    (said("sorry"), 502, "Model did not return usable JSON."),
+])
+def test_gemini_problems_are_errors(client, monkeypatch, answer, status, detail):
+    gemini(monkeypatch, answer)
+    res = client.post("/api/diagnose", files=leaf())
+    assert (res.status_code, res.json()["detail"]) == (status, detail)
+
+
+def test_gemini_is_tried_again_when_overloaded(client, monkeypatch):
+    calls = gemini(monkeypatch, (503, {}), said('{"problem": "Leaf spot"}'))
+    assert client.post("/api/diagnose", files=leaf()).status_code == 200
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("country,status", [("DE", 451), ("GB", 451), ("IN", 200)])
+def test_free_tier_is_not_offered_where_google_forbids_it(client, monkeypatch, country, status):
+    gemini(monkeypatch, said('{"problem": "Leaf spot"}'))
+    res = client.post("/api/diagnose", files=leaf(), headers={"x-vercel-ip-country": country})
+    assert res.status_code == status
 
 
 def test_not_an_image(client):

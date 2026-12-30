@@ -44,4 +44,8 @@ The worst thing this project can do is make a farmer spend money on the wrong ch
 
 ## Privacy
 
-No account. No login. Scans and photos stay in the phone's own storage and are never uploaded. The anonymous scan log in the backend (crop, problem, severity, date — never a photo, never a location) is switched off unless `PATTA_LOG_SCANS=1`, and exists only as the seed of the outbreak map on the roadmap.
+No account. No login. The list of scans stays in the phone's own storage. The photo and the farmer's note are sent to the server, which passes them to the AI service and does not keep them.
+
+Which service matters. On Gemini's free tier, Google may use what it receives to improve its products, and people there may see it. The app says so above the Diagnose button. Move to a paid key before any pilot with real farmers.
+
+ The anonymous scan log in the backend (crop, problem, severity, date — never a photo, never a location) is switched off unless `PATTA_LOG_SCANS=1`, and exists only as the seed of the outbreak map on the roadmap.

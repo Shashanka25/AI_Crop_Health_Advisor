@@ -1,6 +1,6 @@
 import { CONFIG } from './config.js';
 import { LANGS, CROPS, T, ABOUT } from './i18n.js';
-import { prepareImage, diagnose, normalise, sampleCase, resolveRoute } from './api.js';
+import { prepareImage, diagnose, normalise, sampleCase, resolveRoute, sendsToGoogle } from './api.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -200,6 +200,8 @@ async function runDiagnosis() {
 function errorKey(err) {
   switch (err?.code) {
     case 'busy': return 'errBusy';
+    case 'limit': return 'errLimit';
+    case 'photo': return 'errGeneric';
     case 'net': return 'errNet';
     case 'nobackend': return 'offlineSample';
     default: return navigator.onLine ? 'errGeneric' : 'errNet';
@@ -548,6 +550,10 @@ async function init() {
   }
 
   const route = await resolveRoute();
+  if (route.name === 'backend') {
+    $('#googleNote').hidden = false;
+    $('#googleNote').hidden = !(await sendsToGoogle());
+  }
   if (route.name === 'samples') {
     // Say it once, quietly, so a judge knows what they are looking at.
     console.info('[Patta] No model configured — sample cases will answer. See frontend/js/config.js');

@@ -5,7 +5,7 @@
 
 // Raise this number whenever a file below changes, or phones that already
 // have the app keep running the old copy.
-const SHELL = 'patta-shell-v2';
+const SHELL = 'patta-shell-v3';
 const FILES = [
   './', './index.html',
   './css/app.css',
