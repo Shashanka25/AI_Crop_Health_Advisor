@@ -27,8 +27,11 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 EFFORT = os.getenv("PATTA_EFFORT", "low")
 # Thinking counts towards this, so it is far more than the reply needs.
 MAX_TOKENS = 8000
-TIMEOUT = 55  # seconds, for both tries together
-FIRST_TRY = 30  # seconds before moving on to the backup
+# All in seconds.
+TIMEOUT = 55  # for every try together
+LONGEST_TRY = 30
+SHORTEST_TRY = 8  # a reading takes about this long, so do not start one with less
+WAITS = (0, 2, 4, 8)  # before each round of tries
 
 # Google reports errors in two formats. One has the code "quota_exceeded",
 # the other names the limit, as in "GenerateRequestsPerDayPerProject".
@@ -69,11 +72,15 @@ SCHEMA = {
 
 
 class ReaderError(Exception):
-    """reason is one of: busy, daily_limit, unavailable, unfinished."""
+    """
+    reason is one of: busy, daily_limit, unavailable, unfinished.
+    may_pass means the same request could work a few seconds later.
+    """
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, may_pass: bool = False):
         super().__init__(reason)
         self.reason = reason
+        self.may_pass = may_pass
 
 
 def _key(name: str) -> str:
@@ -100,19 +107,32 @@ def read_leaf(jpeg: bytes, prompt: str) -> str:
 
 
 def _ask_gemini(photo: str, prompt: str) -> str:
-    """Ask the main model, then the backup if that fails for any reason."""
+    """
+    Ask the main model, then the backup. The free tier has short busy spells
+    that hit both at once, so go round again with longer and longer waits.
+    """
     give_up_at = time.monotonic() + TIMEOUT
-    reasons = []
-    for model, longest in ((GEMINI_MODEL, FIRST_TRY), (GEMINI_BACKUP or GEMINI_MODEL, TIMEOUT)):
-        try:
-            text = _ask_gemini_once(model, photo, prompt, min(longest, give_up_at - time.monotonic()))
-        except ReaderError as err:
-            reasons.append(err.reason)
-        else:
-            log.info("read by %s", model)
-            return text
+    models = list(dict.fromkeys(m for m in (GEMINI_MODEL, GEMINI_BACKUP) if m))
+    reasons = {}
+    for wait in WAITS:
+        if not models or time.monotonic() + wait + SHORTEST_TRY > give_up_at:
+            break
+        time.sleep(wait)
+        for model in list(models):
+            left = give_up_at - time.monotonic()
+            if left < SHORTEST_TRY:
+                break
+            try:
+                text = _ask_gemini_once(model, photo, prompt, min(LONGEST_TRY, left))
+            except ReaderError as err:
+                reasons[model] = err.reason
+                if not err.may_pass:
+                    models.remove(model)
+            else:
+                log.info("read by %s", model)
+                return text
     # Only say "today's scans are used up" when that is true of both models.
-    raise ReaderError(reasons[0] if len(set(reasons)) == 1 else "busy")
+    raise ReaderError(next(iter(reasons.values())) if len(set(reasons.values())) == 1 else "busy")
 
 
 def _ask_gemini_once(model: str, photo: str, prompt: str, timeout: float) -> str:
@@ -137,13 +157,13 @@ def _ask_gemini_once(model: str, photo: str, prompt: str, timeout: float) -> str
         res = httpx.post(GEMINI_URL, json=body, headers=headers, timeout=timeout)
     except httpx.HTTPError as exc:
         log.warning("%s could not be reached: %s", model, type(exc).__name__)
-        raise ReaderError("unavailable") from None
+        raise ReaderError("unavailable", may_pass=True) from None
 
     if res.status_code != 200:
         log.warning("%s said %s: %s", model, res.status_code, " ".join(res.text.split())[:400])
         if res.status_code == 429:
             raise ReaderError("daily_limit" if DAILY_LIMIT.search(res.text) else "busy")
-        raise ReaderError("unavailable")
+        raise ReaderError("unavailable", may_pass=res.status_code >= 500)
 
     try:
         reply = res.json()

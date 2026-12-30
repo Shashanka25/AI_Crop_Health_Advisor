@@ -95,6 +95,7 @@ def gemini(monkeypatch, *replies) -> list:
         status, body = queue.pop(0) if len(queue) > 1 else queue[0]
         return httpx.Response(status, json=body)
 
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
     monkeypatch.setenv("GEMINI_API_KEY", " test-key\n")
     monkeypatch.setattr("httpx.post", post)
     return calls
@@ -162,7 +163,38 @@ def test_backup_model_steps_in(client, monkeypatch, first):
     calls = gemini(monkeypatch, first, said('{"problem": "Leaf spot"}'))
     assert client.post("/api/diagnose", files=leaf()).status_code == 200
     assert [c["json"]["model"] for c in calls] == [readers.GEMINI_MODEL, readers.GEMINI_BACKUP]
-    assert sum(c["timeout"] for c in calls) <= readers.FIRST_TRY + readers.TIMEOUT
+
+
+def test_keeps_trying_through_a_busy_spell(client, monkeypatch):
+    calls = gemini(monkeypatch, (503, {}), (503, {}), (503, {}), said('{"problem": "Leaf spot"}'))
+    assert client.post("/api/diagnose", files=leaf()).status_code == 200
+    assert len(calls) == 4
+
+
+def test_gives_up_before_the_time_runs_out(client, monkeypatch):
+    clock = [0.0]
+    calls = gemini(monkeypatch, (503, {}))
+    refuse = httpx.post
+
+    def slow_refusal(url, **kwargs):
+        clock[0] += 14
+        return refuse(url, **kwargs)
+
+    monkeypatch.setattr("httpx.post", slow_refusal)
+    monkeypatch.setattr("time.sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr("backend.readers.time.monotonic", lambda: clock[0])
+    assert readers.time.monotonic() == 0
+    with pytest.raises(readers.ReaderError) as err:
+        readers._ask_gemini("photo", "prompt")
+    assert err.value.reason == "unavailable"
+    assert 1 < len(calls) < 5
+    assert all(readers.SHORTEST_TRY <= c["timeout"] <= readers.LONGEST_TRY for c in calls)
+
+
+def test_a_bad_key_is_not_tried_over_and_over(client, monkeypatch):
+    calls = gemini(monkeypatch, (401, {}))
+    assert client.post("/api/diagnose", files=leaf()).status_code == 502
+    assert len(calls) == 2
 
 
 def test_backup_model_steps_in_after_a_timeout(client, monkeypatch):
