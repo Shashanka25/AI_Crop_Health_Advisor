@@ -133,6 +133,11 @@ def _text(value: Any, limit: int = 1200) -> str:
     return str(value).strip()[:limit] if isinstance(value, str) else ""
 
 
+def _crop_name(value: Any) -> str:
+    """Models sometimes explain their guess here. Keep just the name."""
+    return re.split(r"[(,;:.\n]", _text(value))[0].strip()[:40].strip()
+
+
 def _lines(value: Any, cap: int = 6) -> list[str]:
     if not isinstance(value, list):
         return []
@@ -213,7 +218,7 @@ def sanitise(raw: dict, fallback_crop: str = "", language: str = "English") -> d
         "is_plant": data.get("is_plant") is not False,
         "image_quality": _one_of(data.get("image_quality"), ("good", "poor"), "good"),
         "retake_tip": _text(data.get("retake_tip"), 240),
-        "crop": _text(data.get("crop"), 80) or fallback_crop,
+        "crop": _crop_name(data.get("crop")) or fallback_crop,
         "problem": _text(data.get("problem"), 160) or "—",
         "problem_local": _text(data.get("problem_local"), 160),
         "confidence": confidence,

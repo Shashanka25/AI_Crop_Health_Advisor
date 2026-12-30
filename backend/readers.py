@@ -29,7 +29,7 @@ EFFORT = os.getenv("PATTA_EFFORT", "low")
 MAX_TOKENS = 8000
 # All in seconds.
 TIMEOUT = 55  # for every try together
-LONGEST_TRY = 30
+LONGEST_TRY = 20  # a normal answer takes about 10, so one this late is stuck
 SHORTEST_TRY = 8  # a reading takes about this long, so do not start one with less
 WAITS = (0, 2, 4, 8)  # before each round of tries
 

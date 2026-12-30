@@ -277,3 +277,22 @@ def test_low_confidence_sends_people_to_an_officer(language, word):
 @pytest.mark.parametrize("junk", [None, [], "text", {"steps": "no"}, {"steps": [None, {"title": 3}]}])
 def test_junk_never_crashes(junk):
     assert sanitise(junk)["confidence"] == 0.5
+
+
+@pytest.mark.parametrize("said_crop,shown", [
+    ("Tomato (likely Potato family crop also possible, leaf looks like tomato with ser", "Tomato"),
+    ("टमाटर", "टमाटर"),
+    ("మొక్కజొన్న (Maize)", "మొక్కజొన్న"),
+    ("", "Rice"),
+    ("(not sure)", "Rice"),
+])
+def test_crop_is_just_a_name(said_crop, shown):
+    assert sanitise({"crop": said_crop}, fallback_crop="Rice")["crop"] == shown
+
+
+def test_both_prompts_say_the_same():
+    root = Path(__file__).resolve().parent.parent
+    server = (root / "backend/prompt.txt").read_text(encoding="utf-8").strip()
+    page = (root / "frontend/js/prompt.js").read_text(encoding="utf-8")
+    rules = server[server.index("HOW TO JUDGE"):].replace("{{LANGUAGE}}", "${language}")
+    assert rules in page

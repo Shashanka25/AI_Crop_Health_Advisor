@@ -250,7 +250,7 @@ export function normalise(raw, fallbackCrop) {
     is_plant: d.is_plant !== false,
     image_quality: oneOf(d.image_quality, ['good', 'poor'], 'good'),
     retake_tip: str(d.retake_tip),
-    crop: str(d.crop) || fallbackCrop || '',
+    crop: str(d.crop).split(/[(,;:.\n]/)[0].trim().slice(0, 40).trim() || fallbackCrop || '',
     problem: str(d.problem) || '—',
     problem_local: str(d.problem_local),
     confidence: Math.max(0, Math.min(1, num(d.confidence, 0.5))),
