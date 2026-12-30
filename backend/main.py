@@ -42,13 +42,16 @@ log = logging.getLogger("patta")
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT_TEMPLATE = (Path(__file__).parent / "prompt.txt").read_text(encoding="utf-8")
 
-MODEL = os.getenv("PATTA_MODEL", "claude-sonnet-5-6")
+MODEL = os.getenv("PATTA_MODEL") or "claude-sonnet-5-6"
 # How hard the model thinks before it answers. Set it to an empty string
 # for a model that does not accept the setting.
 EFFORT = os.getenv("PATTA_EFFORT", "low")
 # Thinking counts towards this, so it is far more than the reply needs.
 MAX_TOKENS = 8000
-MAX_EDGE = int(os.getenv("PATTA_MAX_EDGE", "1024"))
+try:
+    MAX_EDGE = int(os.getenv("PATTA_MAX_EDGE") or 1024)
+except ValueError:
+    MAX_EDGE = 1024
 MAX_UPLOAD_MB = 12
 RATE_LIMIT = (20, 300)  # 20 requests per 5 minutes per IP
 LOG_SCANS = os.getenv("PATTA_LOG_SCANS", "0") == "1"
@@ -57,7 +60,7 @@ LOG_PATH = ROOT / "data" / "scans.jsonl"
 app = FastAPI(title="Patta API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("PATTA_ALLOW_ORIGINS", "*").split(","),
+    allow_origins=(os.getenv("PATTA_ALLOW_ORIGINS") or "*").split(","),
     allow_methods=["POST", "GET"],
     allow_headers=["*"],
 )

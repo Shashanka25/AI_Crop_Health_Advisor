@@ -56,6 +56,11 @@ def test_loads_as_a_lone_file_like_vercel_does():
     assert module.app.title == "Patta API"
 
 
+def test_vercel_entry_point_serves_the_app():
+    from backend.vercel_app import app
+    assert TestClient(app).get("/api/health").json()["ok"] is True
+
+
 def test_no_key_is_an_error_and_never_a_made_up_disease(client):
     assert client.get("/api/health").json()["key_present"] is False
     res = client.post("/api/diagnose", files=leaf())

@@ -92,6 +92,7 @@ ai-crop-health-advisor/
 │   └── manifest.webmanifest   installable PWA
 ├── backend/
 │   ├── main.py                one endpoint, rate limited
+│   ├── vercel_app.py          entry point on Vercel, reports startup errors
 │   ├── safety.py              the last gate before advice reaches a farmer
 │   └── prompt.txt             same rules as prompt.js — keep them in sync
 ├── build/build_single.py      rebuilds dist/patta.html
