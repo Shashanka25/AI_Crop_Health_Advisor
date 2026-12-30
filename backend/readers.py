@@ -18,11 +18,12 @@ log = logging.getLogger("patta")
 
 CLAUDE_MODEL = os.getenv("PATTA_MODEL") or "claude-sonnet-5-6"
 # Tried in this order. Google counts the free limit for each model separately:
-# in December 2026 that was 20 readings a day for each of the first four and
-# 500 a day for each Lite model. Hydrogen comes fourth because it often hung.
+# in December 2026 that was 500 readings a day for each Lite model and 20 for
+# each of the others. The Lite ones come second because they answer fast. The
+# last three were often busy or hung, which used up the time for the rest.
 GEMINI_MODELS = [name.strip() for name in (os.getenv("PATTA_GEMINI_MODELS") or (
-    "gemini-helium, gemini-3.8-flash, gemini-3.6-flash, gemini-4-hydrogen, "
-    "gemini-3.5-flash-lite, gemini-3.1-flash-lite"
+    "gemini-helium, gemini-3.5-flash-lite, gemini-3.1-flash-lite, "
+    "gemini-3.8-flash, gemini-3.6-flash, gemini-4-hydrogen"
 )).split(",") if name.strip()]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 # How hard the model thinks before it answers. Set it to an empty string
