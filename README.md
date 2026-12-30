@@ -44,9 +44,9 @@ uvicorn backend.main:app --reload --port 8000
 
 Open <http://127.0.0.1:8000>. The backend serves the frontend, so there is no CORS to fight, and the key never leaves the server. Then set `apiBase` in `frontend/js/config.js` to `''` (same origin — already the default).
 
-Get a free Gemini key at <https://aistudio.google.com/api-keys>. To use Claude instead, set `ANTHROPIC_API_KEY`; that needs API credit. With both set, Gemini answers unless `PATTA_PROVIDER=claude`. If the main Gemini model is overloaded or out of free scans, a second free one steps in.
+Get a free Gemini key at <https://aistudio.google.com/api-keys>. To use Claude instead, set `ANTHROPIC_API_KEY`; that needs API credit. With both set, Gemini answers unless `PATTA_PROVIDER=claude`. The server tries six free Gemini models in turn, strongest first, and moves on when one is busy or used up.
 
-> **What Gemini's free tier means.** There is a daily limit. Google may use the photos and answers to improve its products, and people there may see them, so the app says this before a photo is sent. Google does not allow a free-tier app to serve people in the EEA, the UK or Switzerland, so on Vercel the server turns those visitors away.
+> **What Gemini's free tier means.** There is a daily limit: in December 2026, 20 scans on each of the four stronger models and 500 on each of the two Lite ones. Google may use the photos and answers to improve its products, and people there may see them, so the app says this before a photo is sent. Google does not allow a free-tier app to serve people in the EEA, the UK or Switzerland, so on Vercel the server turns those visitors away.
 
 ### Option C — frontend only, for a classroom demo:
 

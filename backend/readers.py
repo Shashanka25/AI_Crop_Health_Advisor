@@ -17,10 +17,13 @@ import time
 log = logging.getLogger("patta")
 
 CLAUDE_MODEL = os.getenv("PATTA_MODEL") or "claude-sonnet-5-6"
-GEMINI_MODEL = os.getenv("PATTA_GEMINI_MODEL") or "gemini-helium"
-# Answers when the main one is overloaded, slow or out of free scans for the
-# day. Google counts the free limit separately for each model.
-GEMINI_BACKUP = os.getenv("PATTA_GEMINI_BACKUP", "gemini-3.8-flash")
+# Tried in this order, strongest first. Google counts the free limit for each
+# model separately: in December 2026 that was 20 readings a day for each of the
+# first four and 500 a day for each Lite model.
+GEMINI_MODELS = [name.strip() for name in (os.getenv("PATTA_GEMINI_MODELS") or (
+    "gemini-helium, gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash, "
+    "gemini-3.5-flash-lite, gemini-3.1-flash-lite"
+)).split(",") if name.strip()]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 # How hard the model thinks before it answers. Set it to an empty string
 # for a model that does not accept the setting.
@@ -31,7 +34,7 @@ MAX_TOKENS = 8000
 TIMEOUT = 55  # for every try together
 LONGEST_TRY = 20  # a normal answer takes about 10, so one this late is stuck
 SHORTEST_TRY = 8  # a reading takes about this long, so do not start one with less
-WAITS = (0, 2, 4, 8)  # before each round of tries
+WAITS = (0, 4)  # before each round of tries
 
 # Google reports errors in two formats. One has the code "quota_exceeded",
 # the other names the limit, as in "GenerateRequestsPerDayPerProject".
@@ -97,7 +100,7 @@ def provider() -> str | None:
 
 
 def model_name() -> str:
-    return CLAUDE_MODEL if provider() == "claude" else GEMINI_MODEL
+    return CLAUDE_MODEL if provider() == "claude" else GEMINI_MODELS[0]
 
 
 def read_leaf(jpeg: bytes, prompt: str) -> str:
@@ -108,11 +111,12 @@ def read_leaf(jpeg: bytes, prompt: str) -> str:
 
 def _ask_gemini(photo: str, prompt: str) -> str:
     """
-    Ask the main model, then the backup. The free tier has short busy spells
-    that hit both at once, so go round again with longer and longer waits.
+    Ask each model in turn until one answers. If all of them are busy, wait a
+    little and go round once more. Only once, because Google counts a busy
+    reply towards the daily limit.
     """
     give_up_at = time.monotonic() + TIMEOUT
-    models = list(dict.fromkeys(m for m in (GEMINI_MODEL, GEMINI_BACKUP) if m))
+    models = list(GEMINI_MODELS)
     reasons = {}
     for wait in WAITS:
         if not models or time.monotonic() + wait + SHORTEST_TRY > give_up_at:
@@ -131,7 +135,7 @@ def _ask_gemini(photo: str, prompt: str) -> str:
             else:
                 log.info("read by %s", model)
                 return text
-    # Only say "today's scans are used up" when that is true of both models.
+    # Only say "today's scans are used up" when that is true of every model.
     raise ReaderError(next(iter(reasons.values())) if len(set(reasons.values())) == 1 else "busy")
 
 

@@ -127,7 +127,7 @@ def test_which_service_answers(client, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     assert (health()["provider"], health()["model"]) == ("claude", readers.CLAUDE_MODEL)
     monkeypatch.setenv("GEMINI_API_KEY", "test")
-    assert (health()["provider"], health()["model"]) == ("gemini", readers.GEMINI_MODEL)
+    assert (health()["provider"], health()["model"]) == ("gemini", readers.GEMINI_MODELS[0])
     monkeypatch.setenv("PATTA_PROVIDER", "claude")
     assert health()["provider"] == "claude"
     monkeypatch.setenv("GEMINI_API_KEY", "  ")
@@ -155,20 +155,39 @@ def test_gemini_problems_are_errors(client, monkeypatch, answer, status, detail)
     assert (res.status_code, res.json()["detail"]) == (status, detail)
 
 
-DAY_USED_UP = (429, {"error": {"code": "quota_exceeded", "message": "m"}})
+# Copied from real replies.
+DAY_USED_UP = (429, {"error": {"code": "too_many_requests", "message":
+    "Rate limit exceeded for model gemini-helium (limit: 20 requests per day on Free Tier). "
+    "Please retry in 16h42m51s or upgrade your tier at https://aistudio.google.com/rate-limit."}})
+MINUTE_USED_UP = (429, {"error": {"code": "too_many_requests", "message":
+    "Rate limit exceeded for model gemini-3.8-flash (limit: 5 requests per minute on Free Tier). "
+    "Please retry in 40s or upgrade your tier at https://aistudio.google.com/rate-limit."}})
+OVERLOADED = (503, {"error": {"code": "service_unavailable", "message":
+    "gemini-helium is currently experiencing high demand, spikes in demand are usually temporary."}})
 
 
-@pytest.mark.parametrize("first", [(503, {}), DAY_USED_UP, said("", "incomplete")])
-def test_backup_model_steps_in(client, monkeypatch, first):
+@pytest.mark.parametrize("first", [OVERLOADED, DAY_USED_UP, MINUTE_USED_UP, said("", "incomplete")])
+def test_next_model_steps_in(client, monkeypatch, first):
     calls = gemini(monkeypatch, first, said('{"problem": "Leaf spot"}'))
     assert client.post("/api/diagnose", files=leaf()).status_code == 200
-    assert [c["json"]["model"] for c in calls] == [readers.GEMINI_MODEL, readers.GEMINI_BACKUP]
+    assert [c["json"]["model"] for c in calls] == readers.GEMINI_MODELS[:2]
 
 
-def test_keeps_trying_through_a_busy_spell(client, monkeypatch):
-    calls = gemini(monkeypatch, (503, {}), (503, {}), (503, {}), said('{"problem": "Leaf spot"}'))
-    assert client.post("/api/diagnose", files=leaf()).status_code == 200
-    assert len(calls) == 4
+def test_goes_round_once_more_when_every_model_is_busy(client, monkeypatch):
+    calls = gemini(monkeypatch, OVERLOADED)
+    assert client.post("/api/diagnose", files=leaf()).status_code == 502
+    assert [c["json"]["model"] for c in calls] == readers.GEMINI_MODELS * 2
+
+
+@pytest.mark.parametrize("replies,detail", [
+    ([DAY_USED_UP], "daily_limit"),
+    ([MINUTE_USED_UP], "Too many requests. Wait a minute."),
+    ([DAY_USED_UP, OVERLOADED], "Too many requests. Wait a minute."),
+])
+def test_daily_limit_is_only_claimed_when_every_model_hit_it(client, monkeypatch, replies, detail):
+    gemini(monkeypatch, *replies)
+    res = client.post("/api/diagnose", files=leaf())
+    assert (res.status_code, res.json()["detail"]) == (429, detail)
 
 
 def test_gives_up_before_the_time_runs_out(client, monkeypatch):
@@ -194,15 +213,15 @@ def test_gives_up_before_the_time_runs_out(client, monkeypatch):
 def test_a_bad_key_is_not_tried_over_and_over(client, monkeypatch):
     calls = gemini(monkeypatch, (401, {}))
     assert client.post("/api/diagnose", files=leaf()).status_code == 502
-    assert len(calls) == 2
+    assert len(calls) == len(readers.GEMINI_MODELS)
 
 
-def test_backup_model_steps_in_after_a_timeout(client, monkeypatch):
+def test_next_model_steps_in_after_a_timeout(client, monkeypatch):
     calls = gemini(monkeypatch, said('{"problem": "Leaf spot"}'))
     answer = httpx.post
 
     def slow_once(url, **kwargs):
-        if kwargs["json"]["model"] == readers.GEMINI_MODEL:
+        if kwargs["json"]["model"] == readers.GEMINI_MODELS[0]:
             raise httpx.ReadTimeout("slow")
         return answer(url, **kwargs)
 
